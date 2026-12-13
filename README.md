@@ -1,7 +1,11 @@
+<p align="center">
+  <img src="assets/artrl-logo.svg" alt="ArtRL" width="240">
+</p>
+
 <h1 align="center">ArtRL: <ins>A</ins>daptively <ins>R</ins>ewriting <ins>T</ins>asks Online for Agentic <ins>RL</ins></h1>
 
 <p align="center">
-  <b>Keep agentic RL climbing after fixed task pools saturate.</b><br>
+  <b>Evolve tasks online. Watch your RL climb.</b><br>
   An asynchronous task-evolution SDK you can plug into any RL training loop in a few lines of Python.
 </p>
 
@@ -117,25 +121,20 @@ art-rl evolve --root ./exp-my-rl                         # add `--once --dry --l
 
 See [`examples/quickstart_rewrite/README.md`](examples/quickstart_rewrite/README.md) for details.
 
-### 2. End-to-End Math RL for $0 on Tinker (`examples/math_tinker_free/`)
+### 2. End-to-End SWE RL for $0 on Tinker (`examples/swe_tinker_free/`)
 
-Run a complete ArtRL loop (LoRA trainer + asynchronous task author) on math problems with only a `TINKER_API_KEY` and **$0 spend** via Tinker's free tier (`thinkingmachines/Inkling-2-Mini:peft:65536:free`).
+Run a complete ArtRL loop (multi-turn `mini-swe-agent` + OpenDaytona + Tinker LoRA trainer + shared `evolve.rewrite_pipeline` task author) on `ScaleAI/SWE-bench_Pro` with **$0 spend** via Tinker's free tier (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), or opt into Tinker models such as `Qwen/Qwen3-8B` / `Qwen/Qwen3.5-4B` with `--allow-paid`.
 
-Install the math extra and run a 6-step smoke test (16 problems, ~25 min) to verify live training and task rewriting end to end:
+Install the `swe` extra, configure `TINKER_API_KEY` and `DAYTONA_API_KEY` / `DAYTONA_API_URL` (OpenDaytona), and run a 4-step smoke test or full training:
 
 ```bash
-uv pip install -e ".[math]"
+uv pip install -e ".[swe]"
 export TINKER_API_KEY=...
-bash examples/math_tinker_free/run.sh --smoke
+export DAYTONA_API_URL=http://127.0.0.1:18791/api DAYTONA_API_KEY=...
+bash examples/swe_tinker_free/run.sh --smoke
 ```
 
-Once the smoke run finishes, launch a full 50-step ArtRL run on 128 DeepMath-103K problems in one line (pass `--detach` to run in the background, or adjust `--steps` to scale up):
-
-```bash
-bash examples/math_tinker_free/run.sh --steps 50
-```
-
-Print accuracy, mixed-group counts, and rewrite stats anytime with `python -m examples.math_tinker_free.report exp/math-artrl`. For offline `--dry-run` checks, the Fixed-task RL comparison (`run_comparison.sh`), and full results, see [`examples/math_tinker_free/README.md`](examples/math_tinker_free/README.md). For terminal-agent Tinker LoRA RL and Hugging Face export, see [`backbone/tinker/README.md`](backbone/tinker/README.md).
+Launch a 20-step run or inspect progress anytime with `python -m examples.swe_tinker_free.report exp/swe-artrl`. See [`examples/swe_tinker_free/README.md`](examples/swe_tinker_free/README.md) for probe telemetry, offline `--dry-run`, and details, and [`backbone/tinker/README.md`](backbone/tinker/README.md) for Tinker checkpoint export.
 
 ### 3. End-to-End Math RL on TorchTitan + vLLM (`backbone/torchtitan/rl/examples/dapo_math/`)
 
@@ -200,7 +199,8 @@ Paper: [ART-RL: Adaptively Rewriting Tasks Online for Agentic RL](https://yichua
 | --- | --- |
 | `art_rl/` | Python SDK (`ArtRL` in `sdk.py`) and `art-rl` CLI (`cli.py`) |
 | [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Offline walkthrough of `ArtRL` signal -> rewrite -> hot-reload on recorded `ipv4-checksum` |
-| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ArtRL example (`run.sh` and `run_comparison.sh`) |
+| [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) | $0 free-tier Tinker SWE (`ScaleAI/SWE-bench_Pro` + OpenDaytona + `mini-swe-agent`) ArtRL example |
+| [`backbone/torchtitan/rl/examples/countdown/`](backbone/torchtitan/rl/examples/countdown/README.md) | No-sandbox Countdown Qwen3-0.6B RL example using the shared `evolve.rewrite_pipeline` |
 | [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) | Single-turn DAPO-Math + AIME 2025 RL example on TorchTitan + vLLM with `ArtRL` hooks |
 | [`evolve/`](evolve/README.md) | Asynchronous task-rewriting loop (`run_loop.py`), verification/audit checks, and task-package utilities |
 | [`tmax/`](tmax/README.md) | Task environment, grading, on-disk contract (`LAYOUT.md`), dataset builders, and GPU launchers (`tmax/runbook/`) |

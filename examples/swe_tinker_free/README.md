@@ -1,0 +1,66 @@
+# Free-Tier SWE Agentic RL with Tinker and Daytona
+
+Runs online ArtRL group training on real repository software engineering tasks from [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent`, Daytona sandboxes, and Thinking Machines' `$0` free-tier [`Inkling-2-Mini:free`](https://tinker-docs.thinkingmachines.ai/) policy (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), while an asynchronous task rewriter runs on `evolve.rewrite_pipeline.RewritePipeline`.
+
+## Requirements
+
+- Python `3.12+` and `uv pip install -e ".[swe,evolve]"` (installs `tinker`, `tml-renderers`, `datasets`, `daytona`, and `art-rl`)
+- `TINKER_API_KEY` exported for cloud sampling and LoRA updates
+- `DAYTONA_API_KEY` and `DAYTONA_API_URL` pointing to your Daytona / OpenDaytona server
+- Task-author CLI credentials (`claude` or `codex`, matching `--author`) for live rewrites in `author.py`
+
+## Quick Start
+
+Verify imports, offline sample loading, centered advantages, and DPPO datum construction without touching Tinker or Daytona:
+
+```bash
+art-rl test examples
+python3 -m examples.swe_tinker_free.prepare roots exp/swe-smoke --train 4 --eval 2 --tasks-dir /path/to/SWE-bench_Pro-os/v2/tasks
+python3 -m examples.swe_tinker_free.train --base exp/swe-smoke --dry-run
+examples/swe_tinker_free/run.sh --dry-run
+```
+
+Run an end-to-end training and task-evolution loop:
+
+```bash
+# 1. Materialize train/held-out roots (sparse-clones scaleapi/SWE-bench_Pro-os@v2.0.0 if --tasks-dir is omitted)
+python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
+
+# 2. Launch 4-step smoke run or full run (trainer + async author + summary report)
+examples/swe_tinker_free/run.sh --smoke --base exp/swe-artrl
+examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
+```
+
+Paid Tinker models (for example `Qwen/Qwen3-8B` or `Qwen/Qwen3.5-4B`) are refused unless `--allow-paid` is passed explicitly:
+
+```bash
+python3 -m examples.swe_tinker_free.train --base exp/swe-artrl --model Qwen/Qwen3-8B --allow-paid
+```
+
+## Baseline Probe on ScaleAI/SWE-bench_Pro
+
+Before training, a 16-task baseline probe (`k=4`, 64 rollouts total across Go, JS, and Python with `effort=1.0`, `max_turns=80`, `time_budget=480s`, `Inkling-2-Mini:free`) established mixed-variance RL headroom at `$0` policy cost:
+
+| Metric | Result |
+| --- | --- |
+| Overall solve rate | `22 / 64` (`34.4%`) |
+| Non-empty patches generated | `34 / 64` |
+| Group variance (`k=4`) | `6 / 16` mixed, `2 / 16` all-solved (`harder`), `8 / 16` all-failed (`easier`) |
+| Go subset (`6` tasks) | `2 / 24` (`8.3%`) — `1` mixed (`future-architect/vuls` `2/4`) |
+| JS subset (`5` tasks) | `5 / 20` (`25.0%`) — `2` mixed (`element-web` `2/4`, `protonmail/webclients` `3/4`) |
+| Python subset (`5` tasks) | `15 / 20` (`75.0%`) — `3` mixed (`qutebrowser` `1/4`, `ansible` `3/4`, `openlibrary` `3/4`), `2` all-solved |
+
+If you want a harder low-baseline subset for longer RL runs, pass `--lang go,js` to `prepare.py`. Alpine-based Go images run `apk add --no-cache grep` best-effort (`USER root ... || true`) in `data.sandbox_dockerfile` so sandbox images with restricted Alpine mirrors still build; tasks whose Alpine repos are unreachable may fail `grep -b` in Daytona (`gravitational/teleport` errored `4/4` during isolated mirror builds).
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `model.py` | `FREE_MODEL`, `--allow-paid` guard, `InklingChat` (`Inkling2` multi-turn rendering), `TinkerEpisodeAdapter` |
+| `data.py` | `ScaleAI/SWE-bench_Pro` + `scaleapi/SWE-bench_Pro-os@v2.0.0` sparse loader and `sandbox_dockerfile` |
+| `prepare.py` | Materializes `ArtRL` root (`data/mix/live.jsonl`) and held-out `evalsets/heldout.jsonl` |
+| `grader.py` | Extracts `/app` git diff vs `base_commit` and runs `bash /tests/test.sh` in a fresh sandbox |
+| `author.py` | Thin `evolve.rewrite_pipeline.RewritePipeline` runner with `SWE_PROMPT_OVERRIDE` and immutable repo checks |
+| `train.py` | Multi-turn GRPO/DPPO training loop (`training_samples_from_traces` + `backbone.tinker.loss.dppo_tv`) |
+| `report.py` | Summarizes `steps.jsonl`, `evals.jsonl`, and `evolution/ledger.jsonl` |
+| `test_swe_example.py` | Offline CPU unit tests (`art-rl test examples`) |

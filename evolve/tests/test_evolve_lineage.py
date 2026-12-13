@@ -30,7 +30,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import evolve_ondella as od
 import rewrite_workspace as rw_workspace
 from tmax import layout, rollout_record
-from tmax.policy_canary import content_hash
 
 SEED = {
     "instruction.md": "Write the report to /app/report.txt.\n",
@@ -43,31 +42,16 @@ VERDICTS = {"oracle": "pass", "dark_paths": [], "dark_literals": [], "step": []}
 
 
 @pytest.mark.parametrize("route", ["simplify", "evolve"])
-@pytest.mark.parametrize(
-    "prior_admission",
-    [
-        None,
-        {"ok": True, "expires_at": 0, "candidate_sha256": "old-policy-measurement"},
-    ],
-)
 def test_training_feedback_publishes_validated_rewrites_without_policy_probes(
-    tmp_path, monkeypatch, route, prior_admission
+    tmp_path, monkeypatch, route
 ):
     root = _root(tmp_path, monkeypatch)
     before = root.mix.live.read_bytes()
     monkeypatch.setenv("EVOLVE_WORK_ROOT", str(tmp_path / "node-local"))
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
     monkeypatch.setattr(od, "EASIER_MIN_SCORED_ATTEMPTS", 16)
     direction = "harder" if route == "evolve" else "easier"
     _signal(root, direction=direction, n=16)
-    seen = _stub(
-        monkeypatch, action=route, route=route, policy_canary=prior_admission
-    )
-
-    def no_policy_probe(*args, **kwargs):
-        pytest.fail("normal training feedback must not queue student-policy probes")
-
-    monkeypatch.setattr(od, "PolicyCanaryQueue", no_policy_probe)
+    seen = _stub(monkeypatch, action=route, route=route)
 
     result = od.run_round(root, workers=1, limit=1)
 
@@ -136,81 +120,6 @@ def test_training_feedback_does_not_publish_failed_task_validation(
     assert root.mix.live.read_bytes() == before
     assert not root.evolution.task("tw_a").rev(1).exists()
     assert not (root.evolution.path / "policy_canaries").exists()
-
-
-@pytest.mark.parametrize("admitted", [True, False])
-def test_node_local_candidate_is_published_only_after_policy_admission(
-    tmp_path, monkeypatch, admitted
-):
-    root = _root(tmp_path, monkeypatch)
-    row = json.loads(root.mix.live.read_text())
-    row["metadata"]["corpus"] = "tw-extract"
-    root.mix.publish([json.dumps(row)])
-    before = root.mix.live.read_bytes()
-    monkeypatch.setenv("EVOLVE_WORK_ROOT", str(tmp_path / "node-local"))
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "4")
-    _signal(root)
-    _stub(monkeypatch, route="evolve", rewrite_deadline_at=time.time() + 60)
-
-    def wait(queue, identity, request, *, config):
-        assert request["original"]["metadata"]["rev"] == 0
-        assert request["candidate"]["metadata"]["rev"] == 1
-        assert request["candidate"]["metadata"]["daytona_cpu"] == 2
-        assert request["candidate"]["metadata"]["corpus"] == "tw-extract"
-        assert "node-local" not in json.dumps(request["candidate"])
-        return {
-            "ok": admitted, "stage": "policy_canary_pass" if admitted else "policy_too_hard",
-            "why": "fresh student verdict", "request_id": identity,
-            "expires_at": request["expires_at"],
-            "candidate_sha256": content_hash(request["candidate"]),
-        }
-
-    monkeypatch.setattr(od.PolicyCanaryQueue, "wait", wait)
-    result = od.run_round(root, workers=1, limit=1)
-    assert result["accepted"] == int(admitted)
-    assert root.evolution.task("tw_a").rev(1).exists() == admitted
-    if admitted:
-        assert json.loads(root.mix.live.read_text())["metadata"]["corpus"] == "tw-extract"
-    assert (root.mix.live.read_bytes() == before) != admitted
-    assert len(list((root.evolution.path / "policy_canaries/requests").glob("*.json"))) == 1
-
-
-def test_enabled_policy_gate_refuses_unmeasured_fold(tmp_path, monkeypatch):
-    root = _root(tmp_path, monkeypatch)
-    _signal(root)
-    _stub(monkeypatch)
-    sig = od._replay_signal(root, f"{RUN}/tw_a--g7")
-    h = od.handle(root, sig, declared={})
-    before = root.mix.live.read_bytes()
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "4")
-    assert od.fold(root, [h]) is None
-    assert h["meta"]["stage"] == "policy_canary_missing"
-    assert root.mix.live.read_bytes() == before
-
-
-def test_storage_delay_cannot_publish_an_expired_policy_admission(tmp_path, monkeypatch):
-    root = _root(tmp_path, monkeypatch)
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
-    _signal(root)
-    _stub(monkeypatch)
-    sig = od._replay_signal(root, f"{RUN}/tw_a--g7")
-    h = od.handle(root, sig, declared={})
-    row = json.loads(root.mix.live.read_text())
-    h["meta"]["policy_canary"] = {
-        "ok": True,
-        "expires_at": time.time() - 1,
-        "candidate_sha256": content_hash(od.candidate_row(h["rewrite"].package, row, h["meta"])),
-    }
-    before = root.mix.live.read_bytes()
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "4")
-
-    assert od.fold(root, [h]) is None
-
-    assert h["status"] == "kept"
-    assert h["meta"]["stage"] == "policy_canary_expired"
-    assert h["meta"]["route"] == "invalid_signal"
-    assert root.mix.live.read_bytes() == before
-    assert not root.evolution.task("tw_a").rev(1).exists()
 
 
 def _root(tmp_path, monkeypatch, tmax: dict | None = None) -> layout.Root:
@@ -973,7 +882,9 @@ def test_publish_copies_in_place_and_sweeps_stale_staging(
     test_sh = durable.package / "tests" / "test.sh"
     assert test_sh.read_text() == "ok\n" and os.access(test_sh, os.X_OK)
     link = durable.path / "auth.json"
-    assert link.is_symlink() and os.readlink(link) == str(tmp_path / "private-auth.json")
+    assert link.is_symlink() and os.readlink(link) == str(
+        tmp_path / "private-auth.json"
+    )
     assert not list(durable.path.rglob(".*incoming*"))
 
 
@@ -1097,7 +1008,9 @@ def test_loop_refuses_to_start_when_the_budget_leaves_no_session_time(
     tmp_path, monkeypatch
 ) -> None:
     root = _root(tmp_path, monkeypatch)
-    monkeypatch.setenv("EVOLVE_REWRITE_BUDGET_SEC", str(od.ec.FINAL_VALIDATION_RESERVE_SEC))
+    monkeypatch.setenv(
+        "EVOLVE_REWRITE_BUDGET_SEC", str(od.ec.FINAL_VALIDATION_RESERVE_SEC)
+    )
     monkeypatch.setattr(sys, "argv", ["evolve_ondella.py", "--once"])
 
     with pytest.raises(SystemExit) as raised:
@@ -1487,7 +1400,9 @@ def test_a_signal_waiting_on_a_running_rewrite_starts_when_it_ends(
     the task is free, instead of waiting for the round to end."""
     root = _root(tmp_path, monkeypatch)
     _signal(root)
-    seen = _stub(monkeypatch, status="kept", harder_mode="student", require_solution_growth=False)
+    seen = _stub(
+        monkeypatch, status="kept", harder_mode="student", require_solution_growth=False
+    )
     process = od.fb.process_one
 
     def with_late_signal(*args, **kwargs):
@@ -1518,7 +1433,9 @@ def test_backlog_starts_the_newest_signal_first(tmp_path, monkeypatch) -> None:
     _second_seed(root)
     _signal(root, task="tw_a", group=7, created="20260904-180000Z")
     _signal(root, task="tw_b", group=8, created="20260904-190000Z")
-    seen = _stub(monkeypatch, status="kept", harder_mode="student", require_solution_growth=False)
+    seen = _stub(
+        monkeypatch, status="kept", harder_mode="student", require_solution_growth=False
+    )
     od.run_round(root, workers=1)
     assert [h["signal"]["task"] for h in seen] == ["tw_b", "tw_a"]
 
@@ -1529,8 +1446,15 @@ def _later_group(root, task, group, rewards, *, rev=0, age=120, finish_reasons=N
     run = root.run(RUN)
     for i, reward in enumerate(rewards):
         p = run.rollout_record(task, group, i)
-        head = {"task": task, "rev": rev, "run": RUN, "group": group,
-                "rollout": i, "reward": reward, "turns": 1}
+        head = {
+            "task": task,
+            "rev": rev,
+            "run": RUN,
+            "group": group,
+            "rollout": i,
+            "reward": reward,
+            "turns": 1,
+        }
         if finish_reasons is not None:
             head["finish_reason"] = finish_reasons[i]
         rollout_record.write_record(p, head, [])
@@ -1547,7 +1471,9 @@ def test_a_signal_is_resolved_by_a_later_mixed_group_of_its_revision(
     _later_group(root, "tw_a", 9, [1.0, 0.0])  # mixed: tw_a now trains
     _later_group(root, "tw_b", 10, [1.0])  # still running: one of two
     _later_group(root, "tw_b", 11, [1.0, 0.0], rev=1)  # another revision
-    seen = _stub(monkeypatch, status="kept", harder_mode="student", require_solution_growth=False)
+    seen = _stub(
+        monkeypatch, status="kept", harder_mode="student", require_solution_growth=False
+    )
     result = od.run_round(root, workers=1)
     assert result["resolved"] == 1 and result["handled"] == 1
     assert [h["signal"]["task"] for h in seen] == ["tw_b"]
@@ -1566,22 +1492,29 @@ def test_a_group_the_trainer_could_not_judge_does_not_resolve_a_signal(
     _signal(root, task="tw_a", group=7)
     _signal(root, task="tw_b", group=8)
     # One of two ended by the format rule: a single scored attempt.
-    _later_group(root, "tw_a", 9, [1.0, 0.0], finish_reasons=["completed", "format_error"])
+    _later_group(
+        root, "tw_a", 9, [1.0, 0.0], finish_reasons=["completed", "format_error"]
+    )
     # Two scored attempts, under a trainer floor of three.
     _later_group(root, "tw_b", 10, [1.0, 0.0])
     monkeypatch.setattr(od, "TRAINER_MIN_SCORED", 3)
-    seen = _stub(monkeypatch, status="kept", harder_mode="student", require_solution_growth=False)
+    seen = _stub(
+        monkeypatch, status="kept", harder_mode="student", require_solution_growth=False
+    )
     result = od.run_round(root, workers=1)
     assert result["resolved"] == 0 and result["handled"] == 2
     assert sorted(h["signal"]["task"] for h in seen) == ["tw_a", "tw_b"]
 
 
-def test_rejected_rewrite_does_not_skip_a_new_signal(
-    tmp_path, monkeypatch
-) -> None:
+def test_rejected_rewrite_does_not_skip_a_new_signal(tmp_path, monkeypatch) -> None:
     root = _root(tmp_path, monkeypatch)
     _signal(root)
-    seen = _stub(monkeypatch, status="rejected", harder_mode="student", require_solution_growth=False)
+    seen = _stub(
+        monkeypatch,
+        status="rejected",
+        harder_mode="student",
+        require_solution_growth=False,
+    )
     od.run_round(root, workers=1)
     _signal(root, group=8)
     assert od.run_round(root, workers=1)["handled"] == 1
@@ -1613,7 +1546,9 @@ def test_new_revision_starts_a_new_rewrite(tmp_path, monkeypatch) -> None:
     assert root.evolution.task("tw_a").rev(2).exists()
 
 
-def test_explicit_replay_runs_a_handled_signal_in_dry_mode(tmp_path, monkeypatch) -> None:
+def test_explicit_replay_runs_a_handled_signal_in_dry_mode(
+    tmp_path, monkeypatch
+) -> None:
     root = _root(tmp_path, monkeypatch)
     sid = _signal(root)
     seen = _stub(monkeypatch, status="kept")
@@ -1955,7 +1890,9 @@ def test_a_free_slot_is_refilled_before_the_fold(tmp_path, monkeypatch):
         deadline = time.monotonic() + 10
         while len(seen) < 2 and time.monotonic() < deadline:
             time.sleep(0.01)
-        started_at_fold.append([json.loads(e["rewrite"].meta.read_text())["task"] for e in seen])
+        started_at_fold.append(
+            [json.loads(e["rewrite"].meta.read_text())["task"] for e in seen]
+        )
         return real_fold(root_, accepted)
 
     monkeypatch.setattr(od, "fold", watching_fold)
@@ -1963,7 +1900,10 @@ def test_a_free_slot_is_refilled_before_the_fold(tmp_path, monkeypatch):
     assert (r["handled"], r["accepted"]) == (2, 2), r
     first = started_at_fold[0]
     assert len(first) == 2 and set(first) == {"tw_a", "tw_b"}, started_at_fold
-    assert sorted(json.loads(e["rewrite"].meta.read_text())["task"] for e in seen) == ["tw_a", "tw_b"]
+    assert sorted(json.loads(e["rewrite"].meta.read_text())["task"] for e in seen) == [
+        "tw_a",
+        "tw_b",
+    ]
     _both_folded(root)
 
 
@@ -2096,9 +2036,7 @@ def test_new_signal_uses_idle_worker_before_current_rewrite_finishes(
     assert result["handled"] == 2
 
 
-def test_a_handler_that_raises_does_not_get_handed_back_forever(
-    tmp_path, monkeypatch
-):
+def test_a_handler_that_raises_does_not_get_handed_back_forever(tmp_path, monkeypatch):
     """A signal whose rewrite closed no ledger line must not be re-picked.
 
     run_round swallows an exception raised before a rewrite existed and
@@ -2145,32 +2083,65 @@ def test_a_rewrite_sees_every_earlier_rewrite_of_its_task(tmp_path):
     _package(task.rev(1), r1)
     signals = root.run(RUN).signals
     signals.mkdir(parents=True)
-    (signals / "tw_a--g3.json").write_text(json.dumps(
-        {"run": RUN, "group": 3, "rev": 0, "solved": 16, "total": 16}))
+    (signals / "tw_a--g3.json").write_text(
+        json.dumps({"run": RUN, "group": 3, "rev": 0, "solved": 16, "total": 16})
+    )
 
     first = layout.RewriteDir(task.rewrites / "20260901-000000Z--harder")
-    _package(first.package, {**r1, "run/hardening.md": "Require sorting.\n",
-                             "AGENTS.md": "role\n"})
-    layout.write_json_atomic(first.meta, {
-        "job": "harder", "input_rev": 0, "result_rev": 1, "status": "accepted",
-        "signal": f"{RUN}/tw_a--g3", "changed": ["instruction"]})
+    _package(
+        first.package,
+        {**r1, "run/hardening.md": "Require sorting.\n", "AGENTS.md": "role\n"},
+    )
+    layout.write_json_atomic(
+        first.meta,
+        {
+            "job": "harder",
+            "input_rev": 0,
+            "result_rev": 1,
+            "status": "accepted",
+            "signal": f"{RUN}/tw_a--g3",
+            "changed": ["instruction"],
+        },
+    )
     second = layout.RewriteDir(task.rewrites / "20260902-000000Z--easier")
-    _package(second.package, {**r1, "solution/solve.sh": "#!/bin/sh\nsort\n",
-                               "run/failure.txt": "oracle failed: reward 0\n"})
-    layout.write_json_atomic(second.meta, {
-        "job": "easier", "input_rev": 1, "result_rev": None, "status": "rejected",
-        "stage": "oracle", "reason": "reference failed",
-        "student_feedback": {"measurement": {"solved": 0, "total": 16}}})
+    _package(
+        second.package,
+        {
+            **r1,
+            "solution/solve.sh": "#!/bin/sh\nsort\n",
+            "run/failure.txt": "oracle failed: reward 0\n",
+        },
+    )
+    layout.write_json_atomic(
+        second.meta,
+        {
+            "job": "easier",
+            "input_rev": 1,
+            "result_rev": None,
+            "status": "rejected",
+            "stage": "oracle",
+            "reason": "reference failed",
+            "student_feedback": {"measurement": {"solved": 0, "total": 16}},
+        },
+    )
     now = layout.RewriteDir(task.rewrites / "20260903-000000Z--easier")
     now.traces.mkdir(parents=True)
 
     assert od._write_history(root, task, now) == 2
     history = now.traces / "history"
     assert not (history / "revisions.jsonl").exists()
-    index = [json.loads(line) for line in (history / "index.jsonl").read_text().splitlines()]
+    index = [
+        json.loads(line) for line in (history / "index.jsonl").read_text().splitlines()
+    ]
     assert [e["rewrite"] for e in index] == [first.path.name, second.path.name]
-    assert index[0]["status"] == "accepted" and index[0]["measured_on_input"]["solved"] == 16
-    assert index[1]["reason"] == "reference failed" and index[1]["measured_on_input"]["solved"] == 0
+    assert (
+        index[0]["status"] == "accepted"
+        and index[0]["measured_on_input"]["solved"] == 16
+    )
+    assert (
+        index[1]["reason"] == "reference failed"
+        and index[1]["measured_on_input"]["solved"] == 0
+    )
     accepted = (history / index[0]["diff"]).read_text()
     assert "+Write the report to /app/report.txt, sorted." in accepted
     assert "AGENTS.md" not in accepted and "hardening" not in accepted
@@ -2183,7 +2154,9 @@ def test_a_rewrite_sees_every_earlier_rewrite_of_its_task(tmp_path):
     assert "Training on r0 before it: 16/16 attempts solved" in summary
     assert "instruction.md (+1 -1)" in summary
     assert f"## {second.path.name}: easier r1, rejected at oracle" in summary
-    assert "Reason: reference failed" in summary and "solution/solve.sh (+1 -0)" in summary
+    assert (
+        "Reason: reference failed" in summary and "solution/solve.sh (+1 -0)" in summary
+    )
     assert summary.index(first.path.name) < summary.index(second.path.name)
 
 
@@ -2195,14 +2168,30 @@ def test_history_dates_each_measurement_against_the_current_signal(tmp_path):
     _package(task.rev(1), SEED)
     signals = root.run("old-run").signals
     signals.mkdir(parents=True)
-    (signals / "tw_a--g3.json").write_text(json.dumps(
-        {"run": "old-run", "group": 3, "rev": 0, "solved": 0, "total": 8,
-         "created": "20260901-000000Z"}))
+    (signals / "tw_a--g3.json").write_text(
+        json.dumps(
+            {
+                "run": "old-run",
+                "group": 3,
+                "rev": 0,
+                "solved": 0,
+                "total": 8,
+                "created": "20260901-000000Z",
+            }
+        )
+    )
     first = layout.RewriteDir(task.rewrites / "20260901-000100Z--easier")
     _package(first.package, SEED)
-    layout.write_json_atomic(first.meta, {
-        "job": "easier", "input_rev": 0, "result_rev": 1, "status": "accepted",
-        "signal": "old-run/tw_a--g3"})
+    layout.write_json_atomic(
+        first.meta,
+        {
+            "job": "easier",
+            "input_rev": 0,
+            "result_rev": 1,
+            "status": "accepted",
+            "signal": "old-run/tw_a--g3",
+        },
+    )
     now = layout.RewriteDir(task.rewrites / "20260902-060000Z--harder")
     now.traces.mkdir(parents=True)
     current = {"run": RUN, "created": "20260902-060000Z"}
@@ -2213,7 +2202,10 @@ def test_history_dates_each_measurement_against_the_current_signal(tmp_path):
     assert entry["measured_on_input"]["same_run_as_current"] is False
     assert entry["measured_on_input"]["hours_before_current"] == 30.0
     summary = (history / "summary.md").read_text()
-    assert "0/8 attempts solved (run old-run, group 3; an earlier training run, 30.0 h before" in summary
+    assert (
+        "0/8 attempts solved (run old-run, group 3; an earlier training run, 30.0 h before"
+        in summary
+    )
     assert "weaker evidence of what the current student can do" in summary
 
 
@@ -2224,13 +2216,20 @@ def test_history_shows_the_net_change_since_the_original_task(tmp_path):
     task = root.evolution.task("tw_a")
     _package(task.rev(0), SEED)
     _package(task.rev(1), {**SEED, "environment/files/example.txt": "worked example\n"})
-    _package(task.rev(2), {**SEED, "environment/files/example.txt": "worked example\n",
-                           "instruction.md": SEED["instruction.md"] + "Hint.\n"})
+    _package(
+        task.rev(2),
+        {
+            **SEED,
+            "environment/files/example.txt": "worked example\n",
+            "instruction.md": SEED["instruction.md"] + "Hint.\n",
+        },
+    )
     for i, (job, a, b) in enumerate((("easier", 0, 1), ("easier", 1, 2))):
         rw = layout.RewriteDir(task.rewrites / f"2026090{i + 1}-000000Z--{job}")
         _package(rw.package, SEED)
-        layout.write_json_atomic(rw.meta, {"job": job, "input_rev": a, "result_rev": b,
-                                           "status": "accepted"})
+        layout.write_json_atomic(
+            rw.meta, {"job": job, "input_rev": a, "result_rev": b, "status": "accepted"}
+        )
     now = layout.RewriteDir(task.rewrites / "20260905-000000Z--harder")
     now.traces.mkdir(parents=True)
 
@@ -2243,22 +2242,28 @@ def test_history_shows_the_net_change_since_the_original_task(tmp_path):
     assert "help, not part of the original task" in summary
 
 
-def test_an_accepted_rewrites_prediction_survives_the_fold_beside_what_came_next(tmp_path):
+def test_an_accepted_rewrites_prediction_survives_the_fold_beside_what_came_next(
+    tmp_path,
+):
     """The fold strips run/, so an accepted rewrite's notes are kept beside
     its package; the history pairs them with what training measured on the
     revision it produced -- the next rewrite's input, or the signal now."""
     root = layout.Root(tmp_path / "root")
     task = root.evolution.task("tw_a")
     _package(task.rev(0), SEED)
-    _package(task.rev(1), {**SEED, "instruction.md": SEED["instruction.md"] + "Hint.\n"})
+    _package(
+        task.rev(1), {**SEED, "instruction.md": SEED["instruction.md"] + "Hint.\n"}
+    )
     first = layout.RewriteDir(task.rewrites / "20260901-000000Z--easier")
     _package(first.package, {**SEED, "run/simplify.json": '{"expected": "4 of 12"}'})
     od._keep_author_notes(first.package)  # what _prepare_fold_row does first
     od.strip_harness(first.package)
     assert not (first.package / "run").exists()
     assert "4 of 12" in (first.notes / "simplify.json").read_text()
-    layout.write_json_atomic(first.meta, {
-        "job": "easier", "input_rev": 0, "result_rev": 1, "status": "accepted"})
+    layout.write_json_atomic(
+        first.meta,
+        {"job": "easier", "input_rev": 0, "result_rev": 1, "status": "accepted"},
+    )
     now = layout.RewriteDir(task.rewrites / "20260902-000000Z--easier")
     now.traces.mkdir(parents=True)
     current = {"run": RUN, "group": 9, "rev": 1, "solved": 0, "total": 12}
@@ -2267,9 +2272,14 @@ def test_an_accepted_rewrites_prediction_survives_the_fold_beside_what_came_next
     history = now.traces / "history"
     entry = json.loads((history / "index.jsonl").read_text().splitlines()[0])
     assert "4 of 12" in (history / entry["notes"]).read_text()
-    assert entry["measured_next"]["solved"] == 0 and entry["measured_next"]["current_signal"]
+    assert (
+        entry["measured_next"]["solved"] == 0
+        and entry["measured_next"]["current_signal"]
+    )
     summary = (history / "summary.md").read_text()
-    assert "Training on r1 after it: 0/12 solved (the signal being handled now" in summary
+    assert (
+        "Training on r1 after it: 0/12 solved (the signal being handled now" in summary
+    )
 
 
 def test_the_full_record_indexes_every_attempt_and_draws_each_revisions_curve(tmp_path):
@@ -2282,17 +2292,26 @@ def test_the_full_record_indexes_every_attempt_and_draws_each_revisions_curve(tm
     def rec(run, group, idx, rev, reward):
         path = root.run(run).rollout_record("tw_a", group, idx)
         path.parent.mkdir(parents=True, exist_ok=True)
-        head = {"rev": rev, "group": group, "rollout": idx, "reward": reward,
-                "finish_reason": "submit", "infra_failed": False}
-        path.write_text(json.dumps(head) + "\n{\"turn\": 1}\n")
+        head = {
+            "rev": rev,
+            "group": group,
+            "rollout": idx,
+            "reward": reward,
+            "finish_reason": "submit",
+            "infra_failed": False,
+        }
+        path.write_text(json.dumps(head) + '\n{"turn": 1}\n')
 
     a, b = "tmax-9b--20260901-000000Z", "tmax-9b--20260902-000000Z"
     for g in (2, 10):
         for i in range(2):
             rec(a, g, i, 0, 0.0)
-    rec(b, 3, 0, 1, 1.0); rec(b, 3, 1, 1, 0.0)
+    rec(b, 3, 0, 1, 1.0)
+    rec(b, 3, 1, 1, 0.0)
     rec(b, -5, 0, 1, 0.0)
-    root.run("tmax-9b--20260903-000000Z").rollouts.mkdir(parents=True)  # no attempts here
+    root.run("tmax-9b--20260903-000000Z").rollouts.mkdir(
+        parents=True
+    )  # no attempts here
 
     now = layout.RewriteDir(task.rewrites / "20260903-000000Z--harder")
     assert od._write_record(root, task, now) == 7
@@ -2301,7 +2320,9 @@ def test_the_full_record_indexes_every_attempt_and_draws_each_revisions_curve(tm
     assert "- r1 training: 1/2" in record and "- r1 validation: 0/1" in record
     assert "not the revision" in record and "copy none of it into the task" in record
     rows = layout.read_jsonl(now.traces / "attempts.jsonl")
-    assert {r["path"] for r in rows} >= {f"runs/{b}/validation_rollouts/tw_a/g-5-r0.jsonl"}
+    assert {r["path"] for r in rows} >= {
+        f"runs/{b}/validation_rollouts/tw_a/g-5-r0.jsonl"
+    }
     assert (root.path / rows[0]["path"]).is_file()
 
     # Already indexed records are not opened again: make one unreadable.
@@ -2331,26 +2352,45 @@ def test_a_rewrite_sees_its_revisions_mixed_groups(tmp_path):
 
     def rec(group, idx, rev, reward, **extra):
         recs.mkdir(parents=True, exist_ok=True)
-        head = {"task": task, "rev": rev, "group": group, "rollout": idx,
-                "reward": reward, "finish_reason": "submit", **extra}
-        (recs / f"g{group}-r{idx}.jsonl").write_text(json.dumps(head) + "\n{\"turn\": 1}\n")
+        head = {
+            "task": task,
+            "rev": rev,
+            "group": group,
+            "rollout": idx,
+            "reward": reward,
+            "finish_reason": "submit",
+            **extra,
+        }
+        (recs / f"g{group}-r{idx}.jsonl").write_text(
+            json.dumps(head) + '\n{"turn": 1}\n'
+        )
 
     for g in range(5):  # rev 3: g0 all fail, g1-g4 mixed
         rec(g, 0, 3, 1.0 if g else 0.0)
         rec(g, 1, 3, 0.0)
-    rec(5, 0, 2, 1.0); rec(5, 1, 2, 0.0)  # another revision
-    rec(6, 0, 3, 1.0); rec(6, 1, 3, 1.0)  # the signal group, all solved
+    rec(5, 0, 2, 1.0)
+    rec(5, 1, 2, 0.0)  # another revision
+    rec(6, 0, 3, 1.0)
+    rec(6, 1, 3, 1.0)  # the signal group, all solved
     rec(6, 2, 3, 0.0, infra_failed=True)  # not an attempt
     out = tmp_path / "traces" / "revision"
-    ws = SimpleNamespace(copy_input=lambda src, dst: (
-        dst.parent.mkdir(parents=True, exist_ok=True), shutil.copy2(src, dst)))
+    ws = SimpleNamespace(
+        copy_input=lambda src, dst: (
+            dst.parent.mkdir(parents=True, exist_ok=True),
+            shutil.copy2(src, dst),
+        )
+    )
 
     n = od._stage_revision(run_dir, {"task": task, "rev": 3, "group": 6}, out, ws)
 
     traj = [json.loads(x) for x in (out / "trajectory.jsonl").read_text().splitlines()]
     assert n == 6 and [t["group"] for t in traj] == [0, 1, 2, 3, 4, 6]
     assert traj[0]["solved"] == 0 and traj[-1] == {
-        "group": 6, "solved": 2, "total": 2, "finish_reasons": {"submit": 2}}
+        "group": 6,
+        "solved": 2,
+        "total": 2,
+        "finish_reasons": {"submit": 2},
+    }
     staged = sorted(p.name for p in (out / "mixed").iterdir())
     assert staged == [f"g{g}-r{i}.jsonl" for g in (2, 3, 4) for i in (0, 1)]
 
@@ -2358,7 +2398,9 @@ def test_a_rewrite_sees_its_revisions_mixed_groups(tmp_path):
 def test_no_revision_dir_without_records(tmp_path):
     ws = SimpleNamespace(copy_input=lambda s, d: None)
     out = tmp_path / "revision"
-    assert od._stage_revision(tmp_path, {"task": "t", "rev": 0, "group": 1}, out, ws) == 0
+    assert (
+        od._stage_revision(tmp_path, {"task": "t", "rev": 0, "group": 1}, out, ws) == 0
+    )
     assert not out.exists()
 
 
@@ -2379,7 +2421,9 @@ def test_attempt_index_reads_validation_records_by_default(tmp_path, monkeypatch
     for kind, group in (("rollouts", 3), ("validation_rollouts", -1)):
         path = run.path / kind / "a" / f"g{group}-r0.jsonl"
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"rev": 0, "group": group, "rollout": 0, "reward": 0}) + "\n")
+        path.write_text(
+            json.dumps({"rev": 0, "group": group, "rollout": 0, "reward": 0}) + "\n"
+        )
     assert od.ATTEMPT_RECORD_DIRS == ("rollouts", "validation_rollouts")
     task = root.evolution.task("a")
     assert sorted(e["group"] for e in od._index_attempts(root, task)) == [-1, 3]
@@ -2395,7 +2439,9 @@ def test_concurrent_attempt_indexes_of_one_task_do_not_collide(tmp_path):
     for i in range(50):
         path = run.rollouts / "a" / f"g{i}-r0.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"rev": 0, "group": i, "rollout": 0, "reward": 0}) + "\n")
+        path.write_text(
+            json.dumps({"rev": 0, "group": i, "rollout": 0, "reward": 0}) + "\n"
+        )
     task = root.evolution.task("a")
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(lambda _: od._index_attempts(root, task), range(8)))

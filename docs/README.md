@@ -51,7 +51,7 @@ Central index of guides, contracts, dataset pipelines, and runbooks across the `
 | Document | What it covers |
 | --- | --- |
 | [`backbone/tinker/README.md`](../backbone/tinker/README.md) | CPU/macOS-compatible Tinker cloud LoRA RL backbone: `art-rl tinker check`, `art-rl tinker smoke` (`alphabet_sort`), full training, billing, and HF export |
-| [`examples/math_tinker_free/README.md`](../examples/math_tinker_free/README.md) | ART-RL on math for $0 on Tinker's free tier (Inkling 2 Mini LoRA): trainer, task-author loop with blind-solve verification, measured throughput and base rates, Fixed-task RL comparison |
+| [`examples/swe_tinker_free/README.md`](../examples/swe_tinker_free/README.md) | ART-RL on `ScaleAI/SWE-bench_Pro` for $0 on Tinker's free tier (`Inkling-2-Mini:free` + `mini-swe-agent` + OpenDaytona), using `ArtRL` and shared `evolve.rewrite_pipeline` |
 | [`backbone/torchtitan/rl/README.md`](../backbone/torchtitan/rl/README.md) | TorchTitan + vLLM + Monarch RL engine overview and component architecture |
 | [`tmax/runbook/README.md`](../tmax/runbook/README.md) | Provisioned-host entry point (`start.sh`, `launch_9b.sh`, `eval.sh`), host profiles, and W&amp;B accuracy observer |
 | [`tmax/runbook/RUNBOOK.md`](../tmax/runbook/RUNBOOK.md) | Bringing up the full Linux/CUDA 13.0 GPU stack from scratch, complete env-var reference, and debugging guide |

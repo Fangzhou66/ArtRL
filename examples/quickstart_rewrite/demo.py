@@ -9,15 +9,27 @@
 from __future__ import annotations
 
 import argparse
-import json
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from art_rl import ArtRL
-from tmax import layout
+from evolve.rewrite_pipeline import (
+    render_prompt,
+    RewriteCandidate,
+    RewritePipeline,
+    RewriteRequest,
+)
 
 SEED_PATH = Path(__file__).resolve().with_name("tasks.jsonl")
+
+QUICKSTART_PROMPT_OVERRIDE = """\
+Rewrite the debugging task ({task_id}, r{rev}) in direction '{direction}' after {solved}/{total} solved.
+Keep real-world RFC / parser requirements intact and record what changed.
+Prompt:
+{prompt}
+Traces:
+{traces}"""
 
 IPV4_R2_TO_R3_DIFF = """--- a/r2/environment/files/analyzer.c
 +++ b/r3/environment/files/analyzer.c
@@ -34,50 +46,29 @@ IPV4_R2_TO_R3_DIFF = """--- a/r2/environment/files/analyzer.c
 +    options = bytes([0x94, 0x04, 0x00, 0x00])"""
 
 
-def _publish_recorded_r3_rewrite(root: Path, signal_path: Path) -> dict[str, Any]:
-    """Simulate the async evolver publishing ``r2 -> r3`` into mix v2."""
-    lr = layout.Root(root)
-    sig = json.loads(signal_path.read_text(encoding="utf-8"))
-    live_rows = [json.loads(line) for line in lr.mix.read_live().splitlines() if line]
-    updated_rows: list[str] = []
-    rewritten_task: dict[str, Any] | None = None
-    for row in live_rows:
-        if row["task_id"] == sig["task"]:
-            md = dict(row.get("metadata") or {})
-            md["rev"] = 3
-            md["rewritten_from_signal"] = f"{sig['run']}/{sig['task']}--g{sig['group']}"
-            row = {
-                **row,
-                "prompt": (
-                    row["prompt"]
-                    + "\n\nNote: analyzer.c now forwards all bytes from the IP header "
-                    + "onward (packet_len - ETH_HEADER_LEN), and /app/packets/ includes "
-                    + "packet8.bin with a 24-byte IPv4 Router Alert header."
-                ),
-                "metadata": md,
-            }
-            rewritten_task = row
-        updated_rows.append(json.dumps(row, ensure_ascii=False))
+def _recorded_r3_author(req: RewriteRequest) -> RewriteCandidate:
+    """Return the recorded ``r2 -> r3`` packet8 rewrite for the offline demo."""
+    _ = render_prompt(req, QUICKSTART_PROMPT_OVERRIDE)
+    return RewriteCandidate(
+        prompt=(
+            str(req.row["prompt"])
+            + "\n\nNote: analyzer.c now forwards all bytes from the IP header "
+            + "onward (packet_len - ETH_HEADER_LEN), and /app/packets/ includes "
+            + "packet8.bin with a 24-byte IPv4 Router Alert header."
+        ),
+        metadata_updates={"rev": 3},
+        reason="recorded r2->r3 quickstart rewrite",
+    )
 
-    mix_version, _ = lr.mix.publish(updated_rows)
-    lr.evolution.ledger.parent.mkdir(parents=True, exist_ok=True)
-    with lr.evolution.ledger.open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps(
-                {
-                    "signal": f"{sig['run']}/{sig['task']}--g{sig['group']}",
-                    "task": sig["task"],
-                    "direction": sig["direction"],
-                    "status": "accepted",
-                    "from_rev": sig["rev"],
-                    "result_rev": 3,
-                    "mix_version": mix_version,
-                }
-            )
-            + "\n"
-        )
-    assert rewritten_task is not None
-    return rewritten_task
+
+def _publish_recorded_r3_rewrite(root: Path, signal_path: Path) -> dict[str, Any]:
+    """Publish ``r2 -> r3`` through the shared ``RewritePipeline``."""
+    _ = signal_path
+    pipeline = RewritePipeline(root, prompt_override=QUICKSTART_PROMPT_OVERRIDE)
+    outcomes = pipeline.step(author=_recorded_r3_author, limit=1)
+    assert len(outcomes) == 1 and outcomes[0].status == "accepted", outcomes
+    assert outcomes[0].updated_row is not None
+    return outcomes[0].updated_row
 
 
 def run_demo(root: Path) -> dict[str, Any]:

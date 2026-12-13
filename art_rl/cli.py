@@ -48,13 +48,13 @@ EXTRA_CHECKS: dict[str, tuple[tuple[str, str | None], ...]] = {
         ("aiohttp", "aiohttp"),
         ("renderers", "renderers"),
     ),
-    "math": (
+    "swe": (
         ("tinker", "tinker"),
         ("torch", "torch"),
         ("transformers", "transformers"),
         ("datasets", "datasets"),
         ("tml-renderers", "tml_renderers"),
-        ("math-verify", "math_verify"),
+        ("daytona", "daytona"),
     ),
     "dev": (
         ("pre-commit", "pre_commit"),
@@ -295,7 +295,11 @@ def _suite_invocation(repo_root: Path, suite: str) -> tuple[list[str], Path, boo
         return (targets, repo_root, False)
     if suite == "examples":
         return (
-            ["examples/math_tinker_free", "examples/quickstart_rewrite"],
+            [
+                "examples/swe_tinker_free",
+                "examples/quickstart_rewrite",
+                "backbone/torchtitan/rl/examples/countdown/test_countdown.py",
+            ],
             repo_root,
             False,
         )

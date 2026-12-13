@@ -88,55 +88,52 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_peer_overlap  # noqa: E402
+import check_removal_gate  # noqa: E402
 import evolve_codex as ec  # noqa: E402
-from check_tests_leak import tests_leak  # noqa: E402
+import feedback_loop as fb  # noqa: E402
 import lineage_policy  # noqa: E402
 import lock_note  # noqa: E402
-import feedback_loop as fb  # noqa: E402
-import check_removal_gate  # noqa: E402
-import check_peer_overlap  # noqa: E402
-import publish_weak_audit  # noqa: E402
-import grader_replay  # noqa: E402
-import help_check  # noqa: E402
-import student_tool  # noqa: E402
-from finalize_interrupted_traces import finalize_interrupted  # noqa: E402
 import pack_to_dataset as pack  # noqa: E402
 import peer_context  # noqa: E402
-from recorded_solution import solution_path  # noqa: E402
+import publish_weak_audit  # noqa: E402
 import rewrite_workspace as rw_workspace  # noqa: E402
+from check_tests_leak import tests_leak  # noqa: E402
+from finalize_interrupted_traces import finalize_interrupted  # noqa: E402
+from recorded_solution import solution_path  # noqa: E402
 from rewrite_admission import admission_is_open  # noqa: E402
 from tmax import layout, rollout_record, verifier_bake  # noqa: E402
 from tmax.evolution_metrics import record_outcome  # noqa: E402
-from tmax.policy_canary import (  # noqa: E402
-    content_hash,
-    PolicyCanaryConfig,
-    PolicyCanaryQueue,
-)
 
 log = logging.getLogger("evolve")
 
 # Logged at startup so a run's effective rewriter config is on record.
 REWRITER_FLAGS = (
-    "EVOLVE_GRADER_CHECKS", "EVOLVE_STUDENT_TOOL", "EVOLVE_STUDENT_TOOL_DIR",
-    "SWE_RETUNE_AGENT", "SWE_VERIFIER_AUTHOR", "EVOLVE_AGENT", "EVOLVE_CLAUDE_MODEL", "EVOLVE_REWRITER", "EVOLVE_HIER_MEMORY",
-    "EVOLVE_EASIER_WEAK_GUARD", "EVOLVE_NO_HISTORY", "EVOLVE_HISTORY_HARDER", "EVOLVE_HISTORY_OUTCOME_ONLY",
-    "EVOLVE_EASIER_OUTCOME_FACT", "EVOLVE_PUBLISH_WEAK_AUDIT", "EVOLVE_HORIZON_ROOTS", "EVOLVE_CLAUDE_REFUSAL_ROUTE",
-    "EVOLVE_VERIFIER_BAKE", "EVOLVE_VERIFIER_BAKE_NO_FALLTHROUGH", "EVOLVE_TEST_REMOVAL_GATE",
-    "EVOLVE_PEER_OVERLAP", "EVOLVE_HARDER_RETRACT_SCAFFOLD", "EVOLVE_EASIER_STICKING_POINT",
-    "EVOLVE_HARDER_HELP_DIFF", "EVOLVE_HARDER_HELP_CHECK", "EVOLVE_HARDER_DECISIVE_HELP",
-    "EVOLVE_HARDER_TARGET_MID", "EVOLVE_EASIER_TIME_PATH", "EVOLVE_HARDER_ESCALATE",
-    "EVOLVE_HARDER_TRAP", "EVOLVE_HARDER_TRAP_GATE", "EVOLVE_KEEP_RUN",
-    "EVOLVE_HARDER_CALIBRATE", "EVOLVE_HARDER_REPLAY_RECORD",
-    "EVOLVE_HARDER_CROSSCHECK", "EVOLVE_EASIER_MISSING_FACT", "EVOLVE_SCRIPT_GATE",
-    "EVOLVE_EASIER_FIT9", "EVOLVE_HARDER_EXPOSE", "EVOLVE_HARDER_XCK_CALIB", "EVOLVE_EASIER_CTX9",
-    "EVOLVE_HARDER_XCK_NOTICE", "EVOLVE_SESSION_KILL_SHIM", "EVOLVE_CLI_START_RETRY", "EVOLVE_HARDER_TB_CLASSES",
-    "EVOLVE_HARDER_CLASS_K", "EVOLVE_HARDER_ASSIGN_CLASS", "EVOLVE_HARDER_LD_MAX_ADDED",
-    "EVOLVE_HARDER_REPLAY_MIN_FAIL", "EVOLVE_HARDER_REPLAY_HALF", "EVOLVE_HARDER_NO_STALE_STATE",
-    "EVOLVE_HARDER_STATE_REQS", "EVOLVE_HARDER_STATED_ONLY", "EVOLVE_HARDER_ROBUST_TESTS",
-    "EVOLVE_HARDER_DEEP_REQ", "EVOLVE_HARDER_FAIL_VISIBLE",
-    "EVOLVE_RATE_ROBUST", "EVOLVE_REPLAY_HOME_CONCURRENT", "EVOLVE_REPLAY_SPECULATE_RECORDED",
-    "EVOLVE_HARDER_REPLAY_REPAIR", "EVOLVE_STUDENT_TOOL_MAX",
-    "EVOLVE_NO_PEERS",
+    "SWE_RETUNE_AGENT",
+    "SWE_VERIFIER_AUTHOR",
+    "EVOLVE_AGENT",
+    "EVOLVE_CLAUDE_MODEL",
+    "EVOLVE_REWRITER",
+    "EVOLVE_HIER_MEMORY",
+    "EVOLVE_EASIER_WEAK_GUARD",
+    "EVOLVE_NO_HISTORY",
+    "EVOLVE_HISTORY_HARDER",
+    "EVOLVE_PUBLISH_WEAK_AUDIT",
+    "EVOLVE_CLAUDE_REFUSAL_ROUTE",
+    "EVOLVE_VERIFIER_BAKE",
+    "EVOLVE_VERIFIER_BAKE_NO_FALLTHROUGH",
+    "EVOLVE_TEST_REMOVAL_GATE",
+    "EVOLVE_PEER_OVERLAP",
+    "EVOLVE_EASIER_TIME_PATH",
+    "EVOLVE_KEEP_RUN",
+    "EVOLVE_HARDER_CROSSCHECK",
+    "EVOLVE_EASIER_MISSING_FACT",
+    "EVOLVE_SCRIPT_GATE",
+    "EVOLVE_HARDER_XCK_CALIB",
+    "EVOLVE_HARDER_XCK_NOTICE",
+    "EVOLVE_SESSION_KILL_SHIM",
+    "EVOLVE_CLI_START_RETRY",
+    "EVOLVE_RATE_ROBUST",
 )
 
 # The 0/k -> easier branch is switchable, because the ratchet it drives only
@@ -154,15 +151,6 @@ SIMPLIFY_ENABLED = os.environ.get("SWE_EVOLVE_SIMPLIFY", "0").lower() not in (
     "false",
     "no",
 )
-# An accepted easier rewrite must still pass what the parent's grader passed
-# (grader_replay.py): its passing training finals and the parent's and the
-# original's reference solutions, replayed under the rewrite's grader. Off by
-# default; opt in via EVOLVE_EASIER_GRADER_REPLAY=1.
-EASIER_GRADER_REPLAY = grader_replay.enabled()
-# A harder rewrite should break some of the parent's passing finals; the same
-# replay, verdict turned round (grader_replay.harder_verdict). "" (default)
-# runs nothing, "record" records it, "reject" also rejects as not_harder.
-HARDER_GRADER_REPLAY = grader_replay.harder_mode()
 # An accepted rewrite that keeps its parent's or the original's instruction must
 # not drop test functions or check items (check_removal_gate.py).
 # "" (default) runs nothing, "record" records, "reject" rejects as tests_removed.
@@ -244,7 +232,11 @@ def read_declared(
     pretests: dict[str, tuple[str, str]] = {}
     protecteds: dict[str, "pack.Protected"] = {}
     try:
-        text = layout.MixDir(mix.parent).read_live() if mix.name == "live.jsonl" else mix.read_text()
+        text = (
+            layout.MixDir(mix.parent).read_live()
+            if mix.name == "live.jsonl"
+            else mix.read_text()
+        )
     except FileNotFoundError:
         return resources, pretests, protecteds
     for ln in text.split("\n"):
@@ -313,7 +305,10 @@ def parent_easier_missed(task, *, job: str, rev: int, solved) -> bool:
 
 def _harder_retract_scaffold() -> bool:
     """On for "1" (retract from the current revision) and "start_pre_easier" (MRHR v2: start from the pre-easier one)."""
-    return os.environ.get("EVOLVE_HARDER_RETRACT_SCAFFOLD", "0") in ("1", "start_pre_easier")
+    return os.environ.get("EVOLVE_HARDER_RETRACT_SCAFFOLD", "0") in (
+        "1",
+        "start_pre_easier",
+    )
 
 
 def easier_lineage_steps(task, rev: int) -> list[tuple[object, int]]:
@@ -347,8 +342,14 @@ def easier_lineage(task, rev: int) -> tuple[list[int], int | None]:
 def harder_retract_case(task, *, job: str, rev: int, solved, total) -> dict | None:
     """EVOLVE_HARDER_RETRACT_SCAFFOLD (default off): a harder signal at k/k on a revision
     that descends from accepted easier rewrites. Earlier-rewrite information, so never under no_history()."""
-    if (not _harder_retract_scaffold() or job != "harder" or not rev or not total
-            or solved != total or no_history(job)):
+    if (
+        not _harder_retract_scaffold()
+        or job != "harder"
+        or not rev
+        or not total
+        or solved != total
+        or no_history(job)
+    ):
         return None
     easier, pre = easier_lineage(task, rev)
     if not easier or pre is None or not task.rev(pre).is_dir():
@@ -364,10 +365,7 @@ def _attach_student_feedback(
     Hardening always uses the student's attempts. Attach the measurement
     before the rewrite starts, unless the signal already carries it.
     """
-    if (
-        job != "harder"
-        or signal.get("student_feedback") is not None
-    ):
+    if job != "harder" or signal.get("student_feedback") is not None:
         return
     signal["student_feedback"] = {
         "measurement": {
@@ -376,7 +374,9 @@ def _attach_student_feedback(
         "measurement_scope": "One rollout group from the named training run.",
     }
     parent_instruction = task.rev(rev - 1) / "instruction.md"
-    if rev > 0 and parent_instruction.exists() and not no_history(job):  # the earlier revision is history
+    if (
+        rev > 0 and parent_instruction.exists() and not no_history(job)
+    ):  # the earlier revision is history
         signal["student_feedback"]["previous_revision"] = {
             "rev": rev - 1,
             "instruction": parent_instruction.read_text(),
@@ -406,13 +406,18 @@ def _package_diff(before: Path, after: Path) -> str:
         try:
             a_text, b_text = a.decode(), b.decode()
         except UnicodeDecodeError:
-            out.append(f"Binary file {rel} {'added' if not a else 'removed' if not b else 'changed'}\n")
+            out.append(
+                f"Binary file {rel} {'added' if not a else 'removed' if not b else 'changed'}\n"
+            )
             continue
-        out.extend(difflib.unified_diff(
-            a_text.splitlines(keepends=True), b_text.splitlines(keepends=True),
-            f"a/{rel}" if rel in old else "/dev/null",
-            f"b/{rel}" if rel in new else "/dev/null",
-        ))
+        out.extend(
+            difflib.unified_diff(
+                a_text.splitlines(keepends=True),
+                b_text.splitlines(keepends=True),
+                f"a/{rel}" if rel in old else "/dev/null",
+                f"b/{rel}" if rel in new else "/dev/null",
+            )
+        )
     return "".join(out)
 
 
@@ -480,15 +485,27 @@ def _write_history(
         name = earlier.path.name
         entry = {
             key: meta.get(key)
-            for key in ("job", "started", "finished", "input_rev", "result_rev",
-                        "status", "stage", "reason", "changed", "harder_mode")
+            for key in (
+                "job",
+                "started",
+                "finished",
+                "input_rev",
+                "result_rev",
+                "status",
+                "stage",
+                "reason",
+                "changed",
+                "harder_mode",
+            )
         }
         entry["rewrite"] = name
         measured = _measured_on_input(root, meta)
         if measured is not None and current:
             measured = {**measured, **_measurement_age(measured, current)}
         entry["measured_on_input"] = measured
-        base = task.rev(meta["input_rev"]) if meta.get("input_rev") is not None else None
+        base = (
+            task.rev(meta["input_rev"]) if meta.get("input_rev") is not None else None
+        )
         result = (
             task.rev(meta["result_rev"])
             if meta.get("status") == "accepted" and meta.get("result_rev") is not None
@@ -557,8 +574,15 @@ _history_harder_warned = False
 def check_history_flags() -> None:
     """EVOLVE_HISTORY_HARDER with EVOLVE_HISTORY_OUTCOME_ONLY is undefined: refuse it. So is
     EVOLVE_EASIER_OUTCOME_FACT with either of them."""
-    on = {f for f in ("EVOLVE_HISTORY_HARDER", "EVOLVE_HISTORY_OUTCOME_ONLY", "EVOLVE_EASIER_OUTCOME_FACT")
-          if os.environ.get(f, "0") == "1"}
+    on = {
+        f
+        for f in (
+            "EVOLVE_HISTORY_HARDER",
+            "EVOLVE_HISTORY_OUTCOME_ONLY",
+            "EVOLVE_EASIER_OUTCOME_FACT",
+        )
+        if os.environ.get(f, "0") == "1"
+    }
     if {"EVOLVE_HISTORY_HARDER", "EVOLVE_HISTORY_OUTCOME_ONLY"} <= on:
         raise ValueError(
             "EVOLVE_HISTORY_HARDER=1 and EVOLVE_HISTORY_OUTCOME_ONLY=1 cannot be combined: "
@@ -571,23 +595,42 @@ def check_history_flags() -> None:
             "each is its own history arm on top of EVOLVE_NO_HISTORY; set one"
         )
     if os.environ.get("EVOLVE_HARDER_HELP_DIFF", "0") == "1":
-        mixed = sorted(on | ({"EVOLVE_HARDER_RETRACT_SCAFFOLD"} if _harder_retract_scaffold() else set()))
+        mixed = sorted(
+            on
+            | (
+                {"EVOLVE_HARDER_RETRACT_SCAFFOLD"}
+                if _harder_retract_scaffold()
+                else set()
+            )
+        )
         if mixed:
             raise ValueError(
                 f"EVOLVE_HARDER_HELP_DIFF=1 and {mixed[0]} cannot be combined: "
                 "each is its own arm on top of EVOLVE_NO_HISTORY; set one"
             )
     if os.environ.get("EVOLVE_HARDER_HELP_CHECK", "0") == "1":
-        other = sorted(on | ({"EVOLVE_HARDER_RETRACT_SCAFFOLD"} if _harder_retract_scaffold() else set()))
+        other = sorted(
+            on
+            | (
+                {"EVOLVE_HARDER_RETRACT_SCAFFOLD"}
+                if _harder_retract_scaffold()
+                else set()
+            )
+        )
         if other:
             raise ValueError(
                 f"EVOLVE_HARDER_HELP_CHECK=1 and {other[0]} cannot be combined: "
                 "the help check is its own arm on top of EVOLVE_NO_HISTORY; set one"
             )
     if os.environ.get("EVOLVE_HARDER_DECISIVE_HELP", "0") == "1":
-        rivals = on | ({"EVOLVE_HARDER_RETRACT_SCAFFOLD"} if _harder_retract_scaffold() else set())
-        rivals |= {f for f in ("EVOLVE_HARDER_HELP_DIFF", "EVOLVE_HARDER_HELP_CHECK")
-                   if os.environ.get(f, "0") == "1"}
+        rivals = on | (
+            {"EVOLVE_HARDER_RETRACT_SCAFFOLD"} if _harder_retract_scaffold() else set()
+        )
+        rivals |= {
+            f
+            for f in ("EVOLVE_HARDER_HELP_DIFF", "EVOLVE_HARDER_HELP_CHECK")
+            if os.environ.get(f, "0") == "1"
+        }
         if rivals:
             raise ValueError(
                 f"EVOLVE_HARDER_DECISIVE_HELP=1 and {sorted(rivals)[0]} cannot be combined: "
@@ -606,7 +649,9 @@ def history_harder() -> bool:
     check_history_flags()
     if os.environ.get("EVOLVE_NO_HISTORY", "0") != "1":
         if not _history_harder_warned:
-            log.warning("EVOLVE_HISTORY_HARDER=1 is ignored without EVOLVE_NO_HISTORY=1")
+            log.warning(
+                "EVOLVE_HISTORY_HARDER=1 is ignored without EVOLVE_NO_HISTORY=1"
+            )
             _history_harder_warned = True
         return False
     return True
@@ -629,12 +674,16 @@ def easier_outcome_fact() -> bool:
     check_history_flags()
     if os.environ.get("EVOLVE_NO_HISTORY", "0") != "1":
         if not _easier_outcome_fact_warned:
-            log.warning("EVOLVE_EASIER_OUTCOME_FACT=1 is ignored without EVOLVE_NO_HISTORY=1")
+            log.warning(
+                "EVOLVE_EASIER_OUTCOME_FACT=1 is ignored without EVOLVE_NO_HISTORY=1"
+            )
             _easier_outcome_fact_warned = True
         return False
     a0 = os.environ.get("EVOLVE_REWRITER", "") not in ("v2new", "v2new1", "opus_short")
     if a0 and not _easier_outcome_fact_warned:
-        log.warning("EVOLVE_EASIER_OUTCOME_FACT=1: only the v2new/opus_short rewriter puts it in the prompt")
+        log.warning(
+            "EVOLVE_EASIER_OUTCOME_FACT=1: only the v2new/opus_short rewriter puts it in the prompt"
+        )
         _easier_outcome_fact_warned = True
     return True
 
@@ -658,12 +707,16 @@ def harder_help_diff() -> bool:
     check_history_flags()
     if os.environ.get("EVOLVE_NO_HISTORY", "0") != "1":
         if not _harder_help_diff_warned:
-            log.warning("EVOLVE_HARDER_HELP_DIFF=1 is ignored without EVOLVE_NO_HISTORY=1")
+            log.warning(
+                "EVOLVE_HARDER_HELP_DIFF=1 is ignored without EVOLVE_NO_HISTORY=1"
+            )
             _harder_help_diff_warned = True
         return False
     a0 = os.environ.get("EVOLVE_REWRITER", "") not in ("v2new", "v2new1", "opus_short")
     if a0 and not _harder_help_diff_warned:
-        log.warning("EVOLVE_HARDER_HELP_DIFF=1: only the v2new/opus_short rewriter puts it in the prompt")
+        log.warning(
+            "EVOLVE_HARDER_HELP_DIFF=1: only the v2new/opus_short rewriter puts it in the prompt"
+        )
         _harder_help_diff_warned = True
     return True
 
@@ -676,8 +729,14 @@ def _help_diff(task: layout.TaskDir, before: int, after: int) -> str:
         a, b = f"r{before}/{part}", f"r{after}/{part}"
         if not (task.path / a).exists() and not (task.path / b).exists():
             continue
-        proc = subprocess.run(["diff", "-ruN", a, b], cwd=task.path, capture_output=True, text=True,
-                              errors="replace", env={**os.environ, "LC_ALL": "C"})
+        proc = subprocess.run(
+            ["diff", "-ruN", a, b],
+            cwd=task.path,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env={**os.environ, "LC_ALL": "C"},
+        )
         if proc.returncode > 1:
             raise OSError(f"diff {a} {b} failed: {proc.stderr.strip()}")
         out.append(proc.stdout)
@@ -688,63 +747,24 @@ def _help_diff(task: layout.TaskDir, before: int, after: int) -> str:
     return "".join(lines)
 
 
-def harder_help_case(task: layout.TaskDir, *, job: str, rev: int) -> list[tuple[int, int]]:
+def harder_help_case(
+    task: layout.TaskDir, *, job: str, rev: int
+) -> list[tuple[int, int]]:
     """Under harder_help_diff(), for a "harder" job: the accepted easier rewrites in the lineage of
     revision `rev` (easier_lineage_steps), oldest first, as (input revision, result revision), keeping
     those whose two revision directories are on disk. [] otherwise."""
     if job != "harder" or not rev or not harder_help_diff():
         return []
-    return [(m, n) for m, n in reversed(easier_lineage_steps(task, rev))
-            if isinstance(m, int) and task.rev(m).is_dir() and task.rev(n).is_dir()]
+    return [
+        (m, n)
+        for m, n in reversed(easier_lineage_steps(task, rev))
+        if isinstance(m, int) and task.rev(m).is_dir() and task.rev(n).is_dir()
+    ]
 
 
-def harder_escalate() -> bool:
-    """EVOLVE_HARDER_ESCALATE=1 (W1; default off): a "harder" rewrite of a revision that an accepted
-    harder rewrite produced -- the student still passes every attempt after that hardening -- gets
-    traces/escalate/ (the earlier rewrite's diff and stated intent) and the ESCALATE block
-    (rewriter_v2new._ESCALATE): find how the student got past it, then make a structural change. Works with
-    or without EVOLVE_NO_HISTORY; every other rewrite is unchanged."""
-    return os.environ.get("EVOLVE_HARDER_ESCALATE", "0") == "1"
-
-
-def harder_escalate_case(task: layout.TaskDir, *, job: str, rev: int) -> dict | None:
-    """Under harder_escalate(), for a "harder" job on revision `rev`: the accepted harder rewrite whose
-    result is `rev`, as {"from": its input revision, "rev": rev, "meta": its rewrite.json}, when both
-    revision directories are on disk. None otherwise (rev 0, an easier or folded parent, flag off)."""
-    if job != "harder" or not rev or not harder_escalate():
-        return None
-    for previous in task.rewrite_dirs():
-        try:
-            meta = json.loads(previous.meta.read_text())
-        except (OSError, ValueError):
-            continue
-        if (meta.get("status") == "accepted" and meta.get("result_rev") == rev and meta.get("job") == "harder"
-                and isinstance(meta.get("input_rev"), int) and task.rev(meta["input_rev"]).is_dir()
-                and task.rev(rev).is_dir()):
-            return {"from": meta["input_rev"], "rev": rev, "meta": meta}
-    return None
-
-
-def stage_escalate(task: layout.TaskDir, traces: Path, case: dict) -> Path:
-    """traces/escalate/: rN.diff (the earlier harder rewrite rM -> rN over HELP_DIFF_PARTS, as
-    traces/help-added/), intent.md (what that rewrite said it changed and expected) and index.md."""
-    dest = traces / "escalate"
-    dest.mkdir(parents=True, exist_ok=True)
-    m, n = case["from"], case["rev"]
-    (dest / f"r{n}.diff").write_text(_help_diff(task, m, n))
-    summary = case["meta"].get("summary") or {}
-    intent = [f"# What the earlier harder rewrite r{m} -> r{n} said it did\n\n"]
-    for key in ("change", "expected", "retained_skill"):
-        if summary.get(key):
-            intent.append(f"## {key}\n\n{summary[key]}\n\n")
-    (dest / "intent.md").write_text("".join(intent))
-    (dest / "index.md").write_text(
-        f"# Earlier harder rewrite r{m} -> r{n}\n\n- r{n}.diff: its diff\n- intent.md: its stated change and "
-        f"expectation\n- the attempts on the current revision r{n} are traces/attempt-*.jsonl\n")
-    return dest
-
-
-def stage_help_added(task: layout.TaskDir, traces: Path, steps: list[tuple[int, int]]) -> Path:
+def stage_help_added(
+    task: layout.TaskDir, traces: Path, steps: list[tuple[int, int]]
+) -> Path:
     """traces/help-added/: rN.diff per easier rewrite rM -> rN in ``steps`` and index.md listing them."""
     dest = traces / "help-added"
     dest.mkdir(parents=True, exist_ok=True)
@@ -776,24 +796,33 @@ def harder_decisive_help() -> bool:
     check_history_flags()
     if os.environ.get("EVOLVE_NO_HISTORY", "0") != "1":
         if not _harder_decisive_help_warned:
-            log.warning("EVOLVE_HARDER_DECISIVE_HELP=1 is ignored without EVOLVE_NO_HISTORY=1")
+            log.warning(
+                "EVOLVE_HARDER_DECISIVE_HELP=1 is ignored without EVOLVE_NO_HISTORY=1"
+            )
             _harder_decisive_help_warned = True
         return False
     a0 = os.environ.get("EVOLVE_REWRITER", "") not in ("v2new", "v2new1", "opus_short")
     if a0 and not _harder_decisive_help_warned:
-        log.warning("EVOLVE_HARDER_DECISIVE_HELP=1: only the v2new/opus_short rewriter puts it in the prompt")
+        log.warning(
+            "EVOLVE_HARDER_DECISIVE_HELP=1: only the v2new/opus_short rewriter puts it in the prompt"
+        )
         _harder_decisive_help_warned = True
     return True
 
 
-def harder_decisive_case(task: layout.TaskDir, *, job: str, rev: int) -> list[tuple[int, int]]:
+def harder_decisive_case(
+    task: layout.TaskDir, *, job: str, rev: int
+) -> list[tuple[int, int]]:
     """Under harder_decisive_help(), for a "harder" job: the accepted easier rewrites in the lineage of
     revision `rev`, oldest first, as (input revision, result revision), keeping those whose two revision
     directories are on disk (the same steps as harder_help_case). [] otherwise."""
     if job != "harder" or not rev or not harder_decisive_help():
         return []
-    return [(m, n) for m, n in reversed(easier_lineage_steps(task, rev))
-            if isinstance(m, int) and task.rev(m).is_dir() and task.rev(n).is_dir()]
+    return [
+        (m, n)
+        for m, n in reversed(easier_lineage_steps(task, rev))
+        if isinstance(m, int) and task.rev(m).is_dir() and task.rev(n).is_dir()
+    ]
 
 
 def _one_line(text, limit: int = DECISIVE_EXCERPT_CHARS) -> str:
@@ -823,39 +852,59 @@ def _attempt_row(label: str, path: Path, entry: dict) -> tuple[dict, str]:
     if head.get("infra_failed"):
         outcome = "INFRA"
     else:
-        outcome = "PASS" if isinstance(reward, (int, float)) and reward >= 1.0 else "fail"
+        outcome = (
+            "PASS" if isinstance(reward, (int, float)) and reward >= 1.0 else "fail"
+        )
     error = head.get("error")
     if error:
         excerpt = f"note: {_one_line(error, DECISIVE_EXCERPT_CHARS - 6)}"
     else:
-        message = (last.get("analysis") or last.get("plan") or last.get("raw")
-                   or "".join(last.get("keystrokes") or []))
+        message = (
+            last.get("analysis")
+            or last.get("plan")
+            or last.get("raw")
+            or "".join(last.get("keystrokes") or [])
+        )
         excerpt = _one_line(message) if message else ""
     turns = head.get("turns")
-    row = (f"| {label} | {outcome} | {reward if reward is not None else '-'} | "
-           f"{head.get('finish_reason') or '-'} | {turns if turns is not None else '-'} | {excerpt} |\n")
+    row = (
+        f"| {label} | {outcome} | {reward if reward is not None else '-'} | "
+        f"{head.get('finish_reason') or '-'} | {turns if turns is not None else '-'} | {excerpt} |\n"
+    )
     return head, row
 
 
 def _attempt_table(title: str, rows: list[tuple[dict, str]]) -> str:
     """A markdown page: the counts over every attempt, then at most DECISIVE_MAX_ROWS rows."""
-    passed = sum(1 for h, _ in rows if not h.get("infra_failed")
-                 and isinstance(h.get("reward"), (int, float)) and h["reward"] >= 1.0)
+    passed = sum(
+        1
+        for h, _ in rows
+        if not h.get("infra_failed")
+        and isinstance(h.get("reward"), (int, float))
+        and h["reward"] >= 1.0
+    )
     infra = sum(1 for h, _ in rows if h.get("infra_failed"))
-    out = [f"# {title}\n\n",
-           f"{len(rows)} attempts: {passed} PASS, {len(rows) - passed - infra} fail, {infra} infra-failed.\n\n"]
+    out = [
+        f"# {title}\n\n",
+        f"{len(rows)} attempts: {passed} PASS, {len(rows) - passed - infra} fail, {infra} infra-failed.\n\n",
+    ]
     if not rows:
         return "".join(out)
-    out.append("| attempt | outcome | reward | finish_reason | turns | final message or failure note |\n")
+    out.append(
+        "| attempt | outcome | reward | finish_reason | turns | final message or failure note |\n"
+    )
     out.append("|---|---|---|---|---|---|\n")
     out += [r for _, r in rows[:DECISIVE_MAX_ROWS]]
     if len(rows) > DECISIVE_MAX_ROWS:
-        out.append(f"\n... {len(rows) - DECISIVE_MAX_ROWS} more attempts not shown (counted above)\n")
+        out.append(
+            f"\n... {len(rows) - DECISIVE_MAX_ROWS} more attempts not shown (counted above)\n"
+        )
     return "".join(out)
 
 
-def stage_decisive(root: layout.Root, task: layout.TaskDir, traces: Path,
-                   steps: list[tuple[int, int]]) -> Path:
+def stage_decisive(
+    root: layout.Root, task: layout.TaskDir, traces: Path, steps: list[tuple[int, int]]
+) -> Path:
     """traces/decisive/: per easier rewrite rM -> rN in ``steps`` rN.diff (as in traces/help-added/) and
     before-rM.md (every recorded attempt on revision M, from the task's attempts.jsonl), after.md (the
     attempts on the current revision, traces/attempt-*.jsonl) and index.md listing them."""
@@ -864,28 +913,54 @@ def stage_decisive(root: layout.Root, task: layout.TaskDir, traces: Path,
     index = _index_attempts(root, task)
 
     def _key(e):
-        return (str(e.get("run") or ""), e.get("group") if isinstance(e.get("group"), int) else 0,
-                e.get("rollout") if isinstance(e.get("rollout"), int) else 0, str(e.get("path") or ""))
+        return (
+            str(e.get("run") or ""),
+            e.get("group") if isinstance(e.get("group"), int) else 0,
+            e.get("rollout") if isinstance(e.get("rollout"), int) else 0,
+            str(e.get("path") or ""),
+        )
 
-    lines = ["# Help added by earlier easier rewrites, with the attempts before and after (oldest first)\n\n"]
+    lines = [
+        "# Help added by earlier easier rewrites, with the attempts before and after (oldest first)\n\n"
+    ]
     for m, n in steps:
         (dest / f"r{n}.diff").write_text(_help_diff(task, m, n))
-        before = sorted((e for e in index if e.get("rev") == m and e.get("path")), key=_key)
-        rows = [_attempt_row(f"{e.get('run')} g{e.get('group')} #{e.get('rollout')}", root.path / e["path"], e)
-                for e in before]
+        before = sorted(
+            (e for e in index if e.get("rev") == m and e.get("path")), key=_key
+        )
+        rows = [
+            _attempt_row(
+                f"{e.get('run')} g{e.get('group')} #{e.get('rollout')}",
+                root.path / e["path"],
+                e,
+            )
+            for e in before
+        ]
         (dest / f"before-r{m}.md").write_text(
-            _attempt_table(f"Attempts on r{m}, before easier rewrite r{m} -> r{n}", rows))
-        lines.append(f"- easier rewrite r{m} -> r{n}: r{n}.diff (its diff), before-r{m}.md "
-                     f"(the {len(rows)} attempts on r{m})\n")
-    after = [_attempt_row(p.name, p, {}) for p in sorted(traces.glob("attempt-*.jsonl"))]
-    (dest / "after.md").write_text(_attempt_table("Attempts on the current revision (traces/attempt-*.jsonl)",
-                                                  after))
+            _attempt_table(
+                f"Attempts on r{m}, before easier rewrite r{m} -> r{n}", rows
+            )
+        )
+        lines.append(
+            f"- easier rewrite r{m} -> r{n}: r{n}.diff (its diff), before-r{m}.md "
+            f"(the {len(rows)} attempts on r{m})\n"
+        )
+    after = [
+        _attempt_row(p.name, p, {}) for p in sorted(traces.glob("attempt-*.jsonl"))
+    ]
+    (dest / "after.md").write_text(
+        _attempt_table(
+            "Attempts on the current revision (traces/attempt-*.jsonl)", after
+        )
+    )
     lines.append(f"- after.md: the {len(after)} attempts on the current revision\n")
     (dest / "index.md").write_text("".join(lines))
     return dest
 
 
-def easier_outcome_facts(root: layout.Root, task: layout.TaskDir, *, job: str, current: dict) -> list[str]:
+def easier_outcome_facts(
+    root: layout.Root, task: layout.TaskDir, *, job: str, current: dict
+) -> list[str]:
     """Under easier_outcome_fact(), for an "easier" job: one line per accepted easier rewrite in the
     lineage of the revision being rewritten (current["rev"]), oldest first, with the solve count
     training measured on that rewrite's own result -- the next accepted rewrite's input measurement
@@ -899,8 +974,11 @@ def easier_outcome_facts(root: layout.Root, task: layout.TaskDir, *, job: str, c
             meta = json.loads(earlier.meta.read_text())
         except (OSError, ValueError):
             continue
-        if (meta.get("status") == "accepted" and isinstance(meta.get("result_rev"), int)
-                and isinstance(meta.get("input_rev"), int)):
+        if (
+            meta.get("status") == "accepted"
+            and isinstance(meta.get("result_rev"), int)
+            and isinstance(meta.get("input_rev"), int)
+        ):
             made[meta["result_rev"]] = meta
     chain, r = [], current.get("rev")
     while isinstance(r, int) and r in made:
@@ -911,56 +989,19 @@ def easier_outcome_facts(root: layout.Root, task: layout.TaskDir, *, job: str, c
     for i, meta in enumerate(chain):
         if meta.get("job") != "easier":
             continue
-        m = (current if i == len(chain) - 1 else _measured_on_input(root, chain[i + 1])) or {}
+        m = (
+            current if i == len(chain) - 1 else _measured_on_input(root, chain[i + 1])
+        ) or {}
         if isinstance(m.get("solved"), int) and isinstance(m.get("total"), int):
-            facts.append(f"easier rewrite r{meta['result_rev']}: still {m['solved']}/{m['total']} "
-                         "on its own measurement")
+            facts.append(
+                f"easier rewrite r{meta['result_rev']}: still {m['solved']}/{m['total']} "
+                "on its own measurement"
+            )
         else:
-            facts.append(f"easier rewrite r{meta['result_rev']}: not measured on its own")
+            facts.append(
+                f"easier rewrite r{meta['result_rev']}: not measured on its own"
+            )
     return facts
-
-
-_harder_help_check_warned = False
-
-
-def harder_help_check() -> bool:
-    """EVOLVE_HARDER_HELP_CHECK=1 (default off; only with EVOLVE_NO_HISTORY=1): a "harder" rewrite whose
-    revision descends from accepted easier rewrites gets, once its author's package passes the author-side
-    checks, one revision turn listing the lines those easier rewrites added that it still contains
-    (harder_help_lines, help_check, rewriter_v2new.evolve; the A0 rewriter ignores it, with one warning).
-    No prompt text up front, nothing staged. Set without EVOLVE_NO_HISTORY it is ignored, with one
-    warning; set with another history arm or EVOLVE_HARDER_RETRACT_SCAFFOLD it raises
-    (check_history_flags, also run at startup)."""
-    global _harder_help_check_warned
-    if os.environ.get("EVOLVE_HARDER_HELP_CHECK", "0") != "1":
-        return False
-    check_history_flags()
-    if os.environ.get("EVOLVE_NO_HISTORY", "0") != "1":
-        if not _harder_help_check_warned:
-            log.warning("EVOLVE_HARDER_HELP_CHECK=1 is ignored without EVOLVE_NO_HISTORY=1")
-            _harder_help_check_warned = True
-        return False
-    a0 = os.environ.get("EVOLVE_REWRITER", "") not in ("v2new", "v2new1", "opus_short")
-    if a0 and not _harder_help_check_warned:
-        log.warning("EVOLVE_HARDER_HELP_CHECK=1: only the v2new/opus_short rewriter runs the help check")
-        _harder_help_check_warned = True
-    return True
-
-
-def harder_help_lines(task: layout.TaskDir, *, job: str, rev: int) -> list[dict] | None:
-    """Under harder_help_check(), for a "harder" job on a revision whose accepted lineage holds an easier
-    rewrite (easier_lineage_steps): the non-trivial lines each such rewrite added (help_check.added_lines from
-    its input to its result revision), deduplicated. None otherwise, so no check runs."""
-    if job != "harder" or not isinstance(rev, int) or not harder_help_check():
-        return None
-    steps = easier_lineage_steps(task, rev)
-    if not steps:
-        return None
-    lines = set()
-    for before, r in steps:
-        if isinstance(before, int) and task.rev(before).is_dir() and task.rev(r).is_dir():
-            lines |= {(h["path"], h["line"]) for h in help_check.added_lines(task.rev(before), task.rev(r))}
-    return [{"path": p, "line": s} for p, s in sorted(lines)]
 
 
 _outcome_only_warned = False
@@ -976,9 +1017,13 @@ def history_outcome_only() -> bool:
     global _outcome_only_warned
     if os.environ.get("EVOLVE_HISTORY_OUTCOME_ONLY", "0") != "1":
         return False
-    if not no_history():  # no job: outcome-only is whole-run, and refused with EVOLVE_HISTORY_HARDER
+    if (
+        not no_history()
+    ):  # no job: outcome-only is whole-run, and refused with EVOLVE_HISTORY_HARDER
         if not _outcome_only_warned:
-            log.warning("EVOLVE_HISTORY_OUTCOME_ONLY=1 is ignored without EVOLVE_NO_HISTORY=1")
+            log.warning(
+                "EVOLVE_HISTORY_OUTCOME_ONLY=1 is ignored without EVOLVE_NO_HISTORY=1"
+            )
             _outcome_only_warned = True
         return False
     return True
@@ -1012,8 +1057,11 @@ def _write_history_outcomes(
         except ValueError:
             log.warning("%s unreadable earlier rewrite: %s", task.task_id, earlier.meta)
             continue
-        if (meta.get("status") == "accepted" and isinstance(meta.get("result_rev"), int)
-                and isinstance(meta.get("input_rev"), int)):
+        if (
+            meta.get("status") == "accepted"
+            and isinstance(meta.get("result_rev"), int)
+            and isinstance(meta.get("input_rev"), int)
+        ):
             made[meta["result_rev"]] = meta
     chain, r = [], current.get("rev")
     while isinstance(r, int) and r in made:
@@ -1030,7 +1078,9 @@ def _write_history_outcomes(
         return "not measured"
 
     first = chain[0]["input_rev"]
-    lines = [f"r{first}{' (original)' if first == 0 else ''}: {counts(_measured_on_input(root, chain[0]))}"]
+    lines = [
+        f"r{first}{' (original)' if first == 0 else ''}: {counts(_measured_on_input(root, chain[0]))}"
+    ]
     for i, meta in enumerate(chain):
         last = i == len(chain) - 1
         after = current if last else _measured_on_input(root, chain[i + 1])
@@ -1053,7 +1103,9 @@ def _stage_context_enabled(job: str | None = None) -> bool:
     return rewrite_context_enabled() and not no_history(job)
 
 
-def _previous_rewrites(task, calibration_exhausted: bool, job: str | None = None) -> list:
+def _previous_rewrites(
+    task, calibration_exhausted: bool, job: str | None = None
+) -> list:
     """Earlier rewrites scanned for the previous-simplify reference (traces/previous-simplify*). None under no_history():
     the author then sees no earlier rewrite, and a hardening after a simplification proceeds the ordinary way."""
     return [] if calibration_exhausted or no_history(job) else task.rewrite_dirs()
@@ -1069,13 +1121,6 @@ def hier_memory() -> bool:
     return os.environ.get("EVOLVE_HIER_MEMORY", "0") == "1"
 
 
-def no_peers() -> bool:
-    """EVOLVE_NO_PEERS=1 (memory ablation; default off): no traces/peers is staged even when
-    hier_memory() would stage it, so the author's MEMORY paragraph reads "Vertical:
-    none staged". Horizon memory (traces/history, traces/horizon) is untouched. Off, staging is unchanged."""
-    return os.environ.get("EVOLVE_NO_PEERS", "0") == "1"
-
-
 def _write_horizon(task: layout.TaskDir, rewrite: layout.RewriteDir) -> int:
     """traces/horizon/: this task's rewrites in each earlier experiment root that
     EVOLVE_HORIZON_ROOTS lists (colon-separated), as traces/history pages per root,
@@ -1083,7 +1128,9 @@ def _write_horizon(task: layout.TaskDir, rewrite: layout.RewriteDir) -> int:
     original equals the one being rewritten here. A one-round EvolveBench root has
     no history of its own (every rewrite starts from r0); a training run over the
     same seed release does. Any failure stages nothing. Returns the rewrites staged."""
-    roots = [r for r in os.environ.get("EVOLVE_HORIZON_ROOTS", "").split(":") if r.strip()]
+    roots = [
+        r for r in os.environ.get("EVOLVE_HORIZON_ROOTS", "").split(":") if r.strip()
+    ]
     if not roots:
         return 0
     out = rewrite.traces / "horizon"
@@ -1098,11 +1145,18 @@ def _write_horizon(task: layout.TaskDir, rewrite: layout.RewriteDir) -> int:
             if not n:
                 continue
             same = (
-                otask.rev(0).is_dir() and task.rev(0).is_dir()
+                otask.rev(0).is_dir()
+                and task.rev(0).is_dir()
                 and not _package_diff(otask.rev(0), task.rev(0))
             )
-            index.append({"root": str(other.path), "dir": f"traces/horizon/root-{i}",
-                          "rewrites": n, "same_original": bool(same)})
+            index.append(
+                {
+                    "root": str(other.path),
+                    "dir": f"traces/horizon/root-{i}",
+                    "rewrites": n,
+                    "same_original": bool(same),
+                }
+            )
             total += n
         if index:
             layout.write_json_atomic(out / "index.json", {"roots": index})
@@ -1135,7 +1189,9 @@ def _stage_revision(run_dir: Path, signal: dict, out: Path, workspace) -> int:
             continue
         if head.get("rev") != rev or head.get("infra_failed"):
             continue
-        groups.setdefault(int(head["group"]), []).append((int(head["rollout"]), head, path))
+        groups.setdefault(int(head["group"]), []).append(
+            (int(head["rollout"]), head, path)
+        )
     if not groups:
         return 0
     lines, mixed = [], []
@@ -1144,9 +1200,17 @@ def _stage_revision(run_dir: Path, signal: dict, out: Path, workspace) -> int:
         solved = sum(1 for _, h, _ in records if (h.get("reward") or 0) >= 1.0)
         reasons: dict[str, int] = {}
         for _, h, _ in records:
-            reasons[str(h.get("finish_reason"))] = reasons.get(str(h.get("finish_reason")), 0) + 1
-        lines.append({"group": group, "solved": solved, "total": len(records),
-                      "finish_reasons": reasons})
+            reasons[str(h.get("finish_reason"))] = (
+                reasons.get(str(h.get("finish_reason")), 0) + 1
+            )
+        lines.append(
+            {
+                "group": group,
+                "solved": solved,
+                "total": len(records),
+                "finish_reasons": reasons,
+            }
+        )
         if 0 < solved < len(records) and group != signal.get("group"):
             mixed.append((group, records))
     out.mkdir(parents=True, exist_ok=True)
@@ -1197,8 +1261,13 @@ def _update_attempt_index(root: layout.Root, task: layout.TaskDir) -> list[dict]
                         head = json.loads(stream.readline())
                 except (OSError, ValueError):
                     continue  # still being written; indexed on a later rewrite
-                fresh.append({"run": run.path.name, "path": rel,
-                              **{k: head.get(k) for k in ATTEMPT_FIELDS}})
+                fresh.append(
+                    {
+                        "run": run.path.name,
+                        "path": rel,
+                        **{k: head.get(k) for k in ATTEMPT_FIELDS},
+                    }
+                )
     if fresh:
         index += fresh
         task.path.mkdir(parents=True, exist_ok=True)
@@ -1209,7 +1278,7 @@ def _update_attempt_index(root: layout.Root, task: layout.TaskDir) -> list[dict]
 
 
 def _runs_of(counts: list[str]) -> str:
-    """"0/16 x3 1/16 0/16": consecutive equal group results written once."""
+    """ "0/16 x3 1/16 0/16": consecutive equal group results written once."""
     out: list[list] = []
     for c in counts:
         if out and out[-1][0] == c:
@@ -1242,9 +1311,14 @@ def _prediction_for(task: layout.TaskDir, rev: int) -> tuple[int, int] | None:
             continue
         if meta.get("status") != "accepted" or meta.get("result_rev") != rev:
             continue
-        expected = (meta.get("simplify") or {}).get("expected") or meta.get("harder_expected")
+        expected = (meta.get("simplify") or {}).get("expected") or meta.get(
+            "harder_expected"
+        )
         if not expected:
-            for path in (earlier.notes / "hardening.md", earlier.package / "run" / "hardening.md"):
+            for path in (
+                earlier.notes / "hardening.md",
+                earlier.package / "run" / "hardening.md",
+            ):
                 if path.is_file():
                     expected = ec.so.harder_expected(path.read_text(errors="replace"))
                     break
@@ -1349,7 +1423,11 @@ def predicted_out_of_band(rec: dict) -> str | None:
 
 
 def _guard_rejection(
-    job: str, rec: dict, before: Path, after: Path, notes: list[Path],
+    job: str,
+    rec: dict,
+    before: Path,
+    after: Path,
+    notes: list[Path],
     original: Path | None = None,
 ) -> tuple[str, str] | None:
     """(stage, reason) for an accepted rewrite a guard turns down, else None.
@@ -1411,9 +1489,14 @@ def _stage_rewrite_context(
             out = rewrite.traces / "last-mixed"
             out.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, out / "instruction.md")
-            context["last_mixed"] = {**mixed, "instruction": "traces/last-mixed/instruction.md"}
+            context["last_mixed"] = {
+                **mixed,
+                "instruction": "traces/last-mixed/instruction.md",
+            }
     predicted = _prediction_for(task, rev)
-    first = next((g for g in lineage_policy.training_groups(index) if g["rev"] == rev), None)
+    first = next(
+        (g for g in lineage_policy.training_groups(index) if g["rev"] == rev), None
+    )
     if predicted is not None and first is not None:
         context["prediction"] = {
             "rev": rev,
@@ -1426,7 +1509,9 @@ def _stage_rewrite_context(
     return context
 
 
-def _write_record(root: layout.Root, task: layout.TaskDir, rewrite: layout.RewriteDir) -> int:
+def _write_record(
+    root: layout.Root, task: layout.TaskDir, rewrite: layout.RewriteDir
+) -> int:
     """traces/record.md and traces/attempts.jsonl: this task's full record, for
     the author to read when the selection in traces/ leaves a question open.
     record.md gives each revision's solve counts group by group, oldest first,
@@ -1453,8 +1538,12 @@ def _write_record(root: layout.Root, task: layout.TaskDir, rewrite: layout.Rewri
         "",
         "## Solve counts per revision, group by group, oldest first",
     ]
-    lines += [f"- r{rev} {kind}: {_runs_of(c)}"
-              for (rev, kind), c in sorted(curves.items(), key=lambda x: (x[0][0] is None, x[0]))]
+    lines += [
+        f"- r{rev} {kind}: {_runs_of(c)}"
+        for (rev, kind), c in sorted(
+            curves.items(), key=lambda x: (x[0][0] is None, x[0])
+        )
+    ]
     lines += ["- none recorded"] if not curves else []
     lines += [
         "",
@@ -1473,7 +1562,9 @@ def _write_record(root: layout.Root, task: layout.TaskDir, rewrite: layout.Rewri
     ]
     rewrite.traces.mkdir(parents=True, exist_ok=True)
     (rewrite.traces / "record.md").write_text("\n".join(lines))
-    (rewrite.traces / "attempts.jsonl").write_text("".join(json.dumps(e) + "\n" for e in index))
+    (rewrite.traces / "attempts.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in index)
+    )
     return len(index)
 
 
@@ -1499,7 +1590,7 @@ def _since_original(task: layout.TaskDir, current: dict | None, out: Path) -> st
 
 
 def _diff_stat(diff: str) -> str:
-    """"path (+added -removed), ..." for a _package_diff."""
+    """ "path (+added -removed), ..." for a _package_diff."""
     stat: dict[str, list[int]] = {}
     path = prev = None
     for line in diff.splitlines():
@@ -1523,7 +1614,8 @@ def _measurement_age(measured: dict, current: dict) -> dict:
     age: dict = {"same_run_as_current": measured.get("run") == current.get("run")}
     try:
         hours = (
-            layout.parse_stamp(current["created"]) - layout.parse_stamp(measured["created"])
+            layout.parse_stamp(current["created"])
+            - layout.parse_stamp(measured["created"])
         ) / 3600
         age["hours_before_current"] = round(hours, 1)
     except (KeyError, TypeError, ValueError):
@@ -1542,7 +1634,11 @@ def _history_summary(task_id: str, attempts: list[dict], texts: dict[str, str]) 
             return "not recorded"
         when = []
         if "same_run_as_current" in m:
-            when.append("this training run" if m["same_run_as_current"] else "an earlier training run")
+            when.append(
+                "this training run"
+                if m["same_run_as_current"]
+                else "an earlier training run"
+            )
         if m.get("hours_before_current") is not None:
             when.append(f"{m['hours_before_current']} h before the current signal")
         return (
@@ -1551,12 +1647,14 @@ def _history_summary(task_id: str, attempts: list[dict], texts: dict[str, str]) 
             + ")"
         )
 
-    out = [f"# Earlier rewrites of {task_id}\n\nOldest first. Diffs and notes named "
-           "below are files beside this one.\n\nEach measurement is the student as it was "
-           "when measured. The student keeps training, and a later run may start from a "
-           "different policy, so a result from many hours earlier or from an earlier run "
-           "is weaker evidence of what the current student can do than a recent one from "
-           "this run.\n"]
+    out = [
+        f"# Earlier rewrites of {task_id}\n\nOldest first. Diffs and notes named "
+        "below are files beside this one.\n\nEach measurement is the student as it was "
+        "when measured. The student keeps training, and a later run may start from a "
+        "different policy, so a result from many hours earlier or from an earlier run "
+        "is weaker evidence of what the current student can do than a recent one from "
+        "this run.\n"
+    ]
     for e in attempts:
         produced = f" -> r{e['result_rev']}" if e.get("result_rev") is not None else ""
         out.append(
@@ -1566,14 +1664,21 @@ def _history_summary(task_id: str, attempts: list[dict], texts: dict[str, str]) 
             + (
                 f"- Training on r{e['result_rev']} after it: "
                 f"{e['measured_next'].get('solved')}/{e['measured_next'].get('total')} solved"
-                + (" (the signal being handled now; its attempts are traces/)"
-                   if e["measured_next"].get("current_signal") else "")
+                + (
+                    " (the signal being handled now; its attempts are traces/)"
+                    if e["measured_next"].get("current_signal")
+                    else ""
+                )
                 + "; compare with the prediction in its notes\n"
-                if e.get("measured_next") else ""
+                if e.get("measured_next")
+                else ""
             )
             + (f"- Reason: {e['reason']}\n" if e.get("reason") else "")
-            + (f"- Changed: {_diff_stat(texts.get(e['rewrite'], ''))}\n- Diff: {e['diff']}\n"
-               if e.get("diff") else "- Changed: no package left to compare\n")
+            + (
+                f"- Changed: {_diff_stat(texts.get(e['rewrite'], ''))}\n- Diff: {e['diff']}\n"
+                if e.get("diff")
+                else "- Changed: no package left to compare\n"
+            )
             + (f"- Author notes: {e['notes']}\n" if e.get("notes") else "")
         )
     return "".join(out)
@@ -1806,7 +1911,10 @@ def read_signal(path: Path) -> tuple[dict | None, str | None]:
         if data["direction"] not in ("harder", "easier", "revert"):
             return None, f"unknown direction {data['direction']!r}"
         # The trainer's only revert today is a revision that would not build.
-        if data["direction"] == "revert" and data.get("reason", "build_failed") != "build_failed":
+        if (
+            data["direction"] == "revert"
+            and data.get("reason", "build_failed") != "build_failed"
+        ):
             return None, f"unknown revert reason {data['reason']!r}"
         # Empty when the trainer runs with SWE_ROLLOUT_RECORDS=0: the group's
         # verdict still stands, the agent just has no traces to read.
@@ -2024,22 +2132,29 @@ def _stage_earlier_rewrites(
 ) -> None:
     """Stage what the author may see of this task's earlier rewrites and of its peers under traces/:
     history, record, context, peers and horizon, each behind its own switch (no_history(),
-    history_outcome_only(), _stage_context_enabled(), hier_memory(), no_peers())."""
+    history_outcome_only(), _stage_context_enabled(), hier_memory())."""
     tid = str(d["task"])
-    n_history = 0 if no_history(job) else _write_history(
-        root, task, rewrite, strict_storage=strict_storage, current=d
+    n_history = (
+        0
+        if no_history(job)
+        else _write_history(
+            root, task, rewrite, strict_storage=strict_storage, current=d
+        )
     )
     if history_outcome_only():
         n_outcomes = _write_history_outcomes(
             root, task, rewrite, current=d, strict_storage=strict_storage
         )
-        log.info("%s outcome-only history: %d earlier versions in traces/history/outcomes.md",
-                 tid, n_outcomes)
+        log.info(
+            "%s outcome-only history: %d earlier versions in traces/history/outcomes.md",
+            tid,
+            n_outcomes,
+        )
     if not no_history(job):
         _write_record(root, task, rewrite)
     if _stage_context_enabled(job):
         _stage_rewrite_context(root, task, rewrite, d)
-    if hier_memory() and job in ("harder", "easier") and not no_peers():
+    if hier_memory() and job in ("harder", "easier"):
         n_peers = peer_context.stage(root, tid, rewrite.traces, d)
         log.info("%s peer context: %d tasks in traces/peers", tid, n_peers)
     if hier_memory() and job in ("harder", "easier") and not no_history(job):
@@ -2049,7 +2164,9 @@ def _stage_earlier_rewrites(
         log.info("%s history: %d earlier rewrites in traces/history", tid, n_history)
 
 
-def _tool_input_row(root: layout.Root, tid: str, rev: int, input_row: dict | None) -> dict | None:
+def _tool_input_row(
+    root: layout.Root, tid: str, rev: int, input_row: dict | None
+) -> dict | None:
     """The live-mix row of the input revision, which ./student builds its candidate rows from."""
     if input_row is not None and int(input_row["metadata"].get("rev", 0)) == rev:
         return input_row
@@ -2060,17 +2177,6 @@ def _tool_input_row(root: layout.Root, tid: str, rev: int, input_row: dict | Non
     return None
 
 
-def _student_tool_usage(rewrite: layout.RewriteDir, rec: dict) -> None:
-    """EVOLVE_STUDENT_TOOL: terminate the author's attempts still running, record what the author used."""
-    try:
-        stopped = student_tool.stop_all(rewrite.package, "rewrite_ended")
-        use = student_tool.usage(rewrite.package, stopped=stopped)
-        layout.write_json_atomic(rewrite.path / student_tool.RECORD, use)
-        rec["student_tool"] = {key: v for key, v in use.items() if key != "attempts"}
-    except Exception as e:  # noqa: BLE001 -- the record must not cost the rewrite
-        rec["student_tool"] = {"error": f"{type(e).__name__}: {e}"[:300]}
-
-
 def handle(
     root: layout.Root,
     sig: Signal,
@@ -2079,7 +2185,6 @@ def handle(
     dry: bool = False,
     pretests: dict[str, tuple[str, str]] | None = None,
     protecteds: dict | None = None,
-    input_row: dict | None = None,
     safeguard_blocked: bool = False,
 ) -> dict:
     """One signal, one rewrite directory, one verdict in rewrite.json.
@@ -2103,23 +2208,6 @@ def handle(
     if d["direction"] == "revert":
         return _build_revert(sig, task, rev, dry=dry)
     job = "harder" if d["direction"] == "harder" else "easier"
-    if (
-        lineage_policy.swap_back_enabled()
-        and lineage_policy.keep_original()
-        and not dry
-        and d["direction"] == "harder"
-        and int(d["solved"]) == int(d["total"])
-        and lineage_policy.produced_by(layout.read_jsonl(task.lineage), rev) == "easier"
-    ):
-        return _swap_back(sig, task, rev)
-    needed = lineage_policy.retire_after_misses()
-    if needed and not dry:
-        target = lineage_policy.revert_target(_index_attempts(root, task), rev, needed)
-        if target is not None:
-            return _revert(
-                sig, task, rev, target, route="retire",
-                reason=f"{needed} revisions in a row missed on their first group; back to r{target}",
-            )
     src = task.rev(rev)
     if not src.exists():
         if rev != 0:
@@ -2172,7 +2260,9 @@ def handle(
                 run_dir / rel, rewrite.traces / f"attempt-{i:02d}.jsonl"
             )
         _stage_revision(run_dir, d, rewrite.traces / "revision", workspace)
-        _stage_earlier_rewrites(root, task, rewrite, d, job=job, strict_storage=workspace.is_local)
+        _stage_earlier_rewrites(
+            root, task, rewrite, d, job=job, strict_storage=workspace.is_local
+        )
         parent_snapshot = None
         parent_hashes = {}
         previous_context = None
@@ -2243,40 +2333,36 @@ def handle(
         facts = easier_outcome_facts(root, task, job=job, current={**d, "rev": rev})
         if facts:
             d["easier_outcome_facts"] = facts
-        help_lines = harder_help_lines(task, job=job, rev=rev)
-        if help_lines is not None:
-            d["harder_help_lines"] = help_lines
         retract = harder_retract_case(
             task, job=job, rev=rev, solved=d.get("solved"), total=d.get("total")
         )
         if retract:
             # The revision before the easier rewrites, as a reference the author may restore from.
             rewrite.traces.mkdir(parents=True, exist_ok=True)
-            workspace.copy_input_tree(task.rev(retract["pre_easier_rev"]), rewrite.traces / "pre-easier")
+            workspace.copy_input_tree(
+                task.rev(retract["pre_easier_rev"]), rewrite.traces / "pre-easier"
+            )
             d["harder_retract"] = {**retract, "path": "traces/pre-easier"}
         help_steps = harder_help_case(task, job=job, rev=rev)
         if help_steps:
             stage_help_added(task, rewrite.traces, help_steps)
-            d["harder_help_diff"] = {"easier": [list(s) for s in help_steps],
-                                     "revs": [n for _, n in help_steps], "path": "traces/help-added"}
+            d["harder_help_diff"] = {
+                "easier": [list(s) for s in help_steps],
+                "revs": [n for _, n in help_steps],
+                "path": "traces/help-added",
+            }
         decisive_steps = harder_decisive_case(task, job=job, rev=rev)
         if decisive_steps:
             stage_decisive(root, task, rewrite.traces, decisive_steps)
             d["harder_decisive_help"] = {
-                "easier": [list(s) for s in decisive_steps], "revs": [n for _, n in decisive_steps],
-                "files": sorted(p.name for p in (rewrite.traces / "decisive").iterdir()),
-                "path": "traces/decisive"}
-        escalate = harder_escalate_case(task, job=job, rev=rev)
-        if escalate:
-            stage_escalate(task, rewrite.traces, escalate)
-            d["harder_escalate"] = {"from": escalate["from"], "rev": escalate["rev"], "path": "traces/escalate"}
+                "easier": [list(s) for s in decisive_steps],
+                "revs": [n for _, n in decisive_steps],
+                "files": sorted(
+                    p.name for p in (rewrite.traces / "decisive").iterdir()
+                ),
+                "path": "traces/decisive",
+            }
         processing_started = True
-        if student_tool.enabled():
-            student_tool.write_context(
-                rewrite.path, task=tid, input_rev=rev,
-                input_row=_tool_input_row(root, tid, rev, input_row),
-                resources=training_box(tid, declared), root_name=root.path.name, direction=job,
-            )
         rec = fb.process_one(
             rewrite,
             d,
@@ -2284,8 +2370,6 @@ def handle(
             seed_dir=workspace.seed_dir,
             resources=training_box(tid, declared),
         )
-        if student_tool.enabled():
-            _student_tool_usage(rewrite, rec)
         if parent_snapshot is not None:
             current_hashes = {
                 str(path.relative_to(parent_snapshot)): layout.sha256_file(path)
@@ -2305,7 +2389,11 @@ def handle(
                 )
         if rec.get("status") == "accepted" and (
             guard := _guard_rejection(
-                job, rec, workspace.seed_dir, rewrite.package, [rewrite.package / "run"],
+                job,
+                rec,
+                workspace.seed_dir,
+                rewrite.package,
+                [rewrite.package / "run"],
                 original=task.rev(0) if task.rev(0).is_dir() else None,
             )
         ):
@@ -2323,42 +2411,6 @@ def handle(
                 }
             )
             rec["simplify_context"] = context
-        if (
-            job == "easier"
-            and EASIER_GRADER_REPLAY
-            and rec.get("status") == "accepted"
-            and not dry
-        ):
-            rec["grader_replay"] = _grader_replay(
-                root, task, tid, rev, src, rewrite, declared, stage=rec.get("stage")
-            )
-            if not rec["grader_replay"]["ok"]:
-                rec.update(
-                    status="rejected",
-                    stage="grader_stricter",
-                    reason=rec["grader_replay"]["why"],
-                )
-        if (
-            job == "harder"
-            and HARDER_GRADER_REPLAY
-            and rec.get("status") == "accepted"
-            and not dry
-        ):
-            if rec.get("changed") == ["instruction"]:
-                # Grader and environment are the parent's, so every replay
-                # passes whatever the instruction now withholds; the replay
-                # cannot see this kind of hardening.
-                rec["harder_replay"] = {"ok": True, "skipped": "instruction_only"}
-            else:
-                rec["harder_replay"] = grader_replay.harder_verdict(
-                    _grader_replay(root, task, tid, rev, src, rewrite, declared, stage=None)
-                )
-            if not rec["harder_replay"]["ok"] and HARDER_GRADER_REPLAY == "reject":
-                rec.update(
-                    status="rejected",
-                    stage="not_harder",
-                    reason=rec["harder_replay"]["why"],
-                )
         if TEST_REMOVAL_GATE and rec.get("status") == "accepted":
             rec["test_removal"] = check_removal_gate.check(
                 rewrite.package,
@@ -2366,7 +2418,9 @@ def handle(
                 original=task.rev(0) if task.rev(0).is_dir() else None,
             )
             if not rec["test_removal"]["ok"]:
-                log.info(f"{tid} rewrite removes checks: {rec['test_removal']['why'][:200]}")
+                log.info(
+                    f"{tid} rewrite removes checks: {rec['test_removal']['why'][:200]}"
+                )
                 if TEST_REMOVAL_GATE == "reject":
                     rec.update(
                         status="rejected",
@@ -2380,54 +2434,46 @@ def handle(
                 if how == "record":
                     # never blocks: bundled now, audited by a detached process into the rewrite dir
                     rec["publish_weak_audit"] = publish_weak_audit.start_record(
-                        package=rewrite.package, parent=src, original=original, job=job,
-                        result_dir=durable_rewrite.path)
+                        package=rewrite.package,
+                        parent=src,
+                        original=original,
+                        job=job,
+                        result_dir=durable_rewrite.path,
+                    )
                 else:
-                    with tempfile.TemporaryDirectory(prefix="publish-weak-audit-") as work:
-                        td = publish_weak_audit.bundle(package=rewrite.package, parent=src, original=original,
-                                                       job=job, out=Path(work))
+                    with tempfile.TemporaryDirectory(
+                        prefix="publish-weak-audit-"
+                    ) as work:
+                        td = publish_weak_audit.bundle(
+                            package=rewrite.package,
+                            parent=src,
+                            original=original,
+                            job=job,
+                            out=Path(work),
+                        )
                         verdict = publish_weak_audit.audit(
-                            td, keep=durable_rewrite.path / publish_weak_audit.VERDICT)
+                            td, keep=durable_rewrite.path / publish_weak_audit.VERDICT
+                        )
                         publish_weak_audit.apply(rec, verdict, how)
                 if how != PUBLISH_WEAK_AUDIT:
                     rec["publish_weak_audit"]["configured"] = PUBLISH_WEAK_AUDIT
                     if rec.get("stage") == "publish_weak_audit":
                         log.info(f"{tid} rewrite rejected: blind audit WEAK")
             except Exception as e:  # noqa: BLE001 -- the WEAK check must never fail a rewrite
-                rec["publish_weak_audit"] = {"mode": PUBLISH_WEAK_AUDIT, "error": f"{type(e).__name__}: {e}"[:300]}
+                rec["publish_weak_audit"] = {
+                    "mode": PUBLISH_WEAK_AUDIT,
+                    "error": f"{type(e).__name__}: {e}"[:300],
+                }
         if PEER_OVERLAP and rec.get("status") == "accepted":
             try:
-                rec["peer_overlap"] = check_peer_overlap.check(rewrite.package, src, rewrite.traces)
-            except Exception as e:  # noqa: BLE001 -- a record-only tripwire must never fail a rewrite
-                rec["peer_overlap"] = {"ok": True, "error": f"{type(e).__name__}: {e}"[:200]}
-        canary_config = PolicyCanaryConfig.from_env()
-        if rec.get("status") == "accepted" and canary_config.group_size:
-            if dry:
-                rec["policy_canary"] = {"ok": False, "stage": "dry_not_measured"}
-            else:
-                if input_row is None or int(input_row["metadata"].get("rev", 0)) != rev:
-                    raise ValueError("policy canary requires the exact input revision's mix row")
-                candidate = candidate_row(rewrite.package, input_row, {**meta, **rec})
-                queue = PolicyCanaryQueue(root)
-                identity, request = queue.submit(
-                    rewrite=str(durable_rewrite.path.relative_to(root.path)),
-                    task=tid, input_rev=rev, route=rec["route"],
-                    original=input_row, candidate=candidate, config=canary_config,
-                    expires_at=rec["rewrite_deadline_at"],
+                rec["peer_overlap"] = check_peer_overlap.check(
+                    rewrite.package, src, rewrite.traces
                 )
-                log.info("%s policy canary queued: %s", tid, identity)
-                pending_meta = {
-                    **meta, **rec, "status": "running", "stage": "policy_canary_pending",
-                    "policy_canary": {"request_id": identity, "ok": False},
+            except Exception as e:  # noqa: BLE001 -- a record-only tripwire must never fail a rewrite
+                rec["peer_overlap"] = {
+                    "ok": True,
+                    "error": f"{type(e).__name__}: {e}"[:200],
                 }
-                layout.write_json_atomic(rewrite.meta, pending_meta)
-                workspace.claim(pending_meta)
-                verdict = queue.wait(identity, request, config=canary_config)
-                rec["policy_canary"] = verdict
-                if not verdict["ok"]:
-                    rec.update(status="kept", stage=verdict["stage"], reason=verdict["why"])
-                    if verdict["stage"] in ("invalid_signal", "policy_canary_error", "policy_canary_timeout"):
-                        rec["route"] = "invalid_signal"
     except rw_workspace.WorkspaceTransferError:
         # A storage outage is retryable infrastructure failure. Do not close
         # the signal; rw_workspace.recover publishes the local record before
@@ -2454,11 +2500,9 @@ def handle(
         "action",
         "route",
         "repair",
-        "policy_canary",
         "operator",
         "harder_mode",
         "harder_expected",
-        "harder_work",
         "require_solution_growth",
         "student_feedback",
         "family",
@@ -2466,12 +2510,9 @@ def handle(
         "simplify",
         "calibration",
         "simplify_context",
-        "grader_replay",
-        "harder_replay",
         "test_removal",
         "publish_weak_audit",
         "peer_overlap",
-        "student_tool",
         "tests_leak",
         "stage",
         "reason",
@@ -2520,46 +2561,29 @@ def handle(
             try:
                 layout.write_json_atomic(rewrite.meta, meta)
             except OSError as exc:
-                log.warning("could not record publish time in %s: %s", rewrite.meta, exc)
+                log.warning(
+                    "could not record publish time in %s: %s", rewrite.meta, exc
+                )
     return {"signal": sig, "rewrite": rewrite, "meta": meta, "status": status}
 
 
-def _swap_back(sig: Signal, task: layout.TaskDir, rev: int) -> dict:
-    """An accepted "swap_back": the fold drops the task's evolving row and keeps
-    its pinned original (lineage_policy.frozen_original). No package; the
-    task is paused from then on (_defer_reason)."""
-    rewrite = _new_rewrite_dir(task, "swap_back")
-    rewrite.path.mkdir(parents=True)
-    meta = {
-        "task": str(sig.data["task"]),
-        "job": "swap_back",
-        "signal": sig.sid,
-        "input_rev": rev,
-        "started": layout.stamp(),
-        "finished": layout.stamp(),
-        "status": "running",
-        "route": "swap_back",
-        "reason": f"easier r{rev} solved {sig.data['solved']}/{sig.data['total']}; back to the original",
-        "resources": None,
-        "result_rev": None,
-    }
-    layout.write_json_atomic(rewrite.meta, meta)
-    log.info("%s swap back: easier r%d learned, original stays", meta["task"], rev)
-    return {"signal": sig, "rewrite": rewrite, "meta": meta, "status": "accepted"}
-
-
 def _revert(
-    sig: Signal, task: layout.TaskDir, rev: int, target: int, *, route: str, reason: str, **extra
+    sig: Signal,
+    task: layout.TaskDir,
+    rev: int,
+    target: int,
+    *,
+    route: str,
+    reason: str,
+    **extra,
 ) -> dict:
     """An accepted "revert" whose package is a copy of r<target>: the fold
     publishes it as r<rev+1>, so revisions keep counting up. Its row takes the
     daytona_* resources and the pin hook from the row r<target> was published
     with (_published_row), not from the row it replaces.
 
-    ``route`` says why: ``retire`` (EVOLVE_RETIRE_AFTER_MISSES; the task is
-    paused from then on, _defer_reason) or ``build_failed`` (_build_revert;
-    the task is rewritten as usual afterwards). ``extra`` goes into
-    rewrite.json as is."""
+    ``route`` says why (e.g. ``build_failed``: _build_revert, the task is
+    rewritten as usual afterwards). ``extra`` goes into rewrite.json as is."""
     rewrite = _new_rewrite_dir(task, "revert")
     shutil.copytree(task.rev(target), rewrite.package, ignore=SEED_IGNORE)
     meta = {
@@ -2602,8 +2626,13 @@ def _build_revert(sig: Signal, task: layout.TaskDir, rev: int, *, dry: bool) -> 
         "build_error_tail": sig.data.get("build_error_tail"),
     }
     h = _revert(
-        sig, task, rev, target, route="build_failed",
-        reason=f"r{rev} failed to build in training; back to r{target}", **extra,
+        sig,
+        task,
+        rev,
+        target,
+        route="build_failed",
+        reason=f"r{rev} failed to build in training; back to r{target}",
+        **extra,
     )
     if dry:
         h["meta"]["dry"] = True
@@ -2611,42 +2640,14 @@ def _build_revert(sig: Signal, task: layout.TaskDir, rev: int, *, dry: bool) -> 
     return h
 
 
-def _grader_replay(
-    root: layout.Root,
-    task: layout.TaskDir,
-    tid: str,
-    rev: int,
-    src: Path,
-    rewrite: layout.RewriteDir,
-    declared: dict[str, dict],
-    *,
-    stage: str | None,
-) -> dict:
-    """grader_replay.check for an accepted easier or harder rewrite of ``src`` (r<rev>)."""
-    if stage == "instruction_only":
-        # Only the instruction moved: grader, environment and solution are
-        # the parent's, so nothing it passed can fail now.
-        return {"ok": True, "skipped": "instruction_only"}
-    original = task.rev(0)
-    verdict = grader_replay.check(
-        rewrite.package,
-        parent=src,
-        original=original if original.exists() else None,
-        finals=grader_replay.passing_finals(root, tid, rev),
-        probe=fb.daytona_probe,
-        scratch=rewrite.path / "grader-replay",
-        resources=training_box(tid, declared),
-        pretest_file=rewrite.pretest if rewrite.pretest.exists() else None,
-    )
-    log.info(
-        "%s grader replay of r%d: ok=%s %s", tid, rev, verdict["ok"], verdict.get("counts")
-    )
-    return verdict
-
-
 # What a later rewrite of the task reads from an earlier one's run/: its
 # intent, its predicted solve count and the defects it repaired.
-AUTHOR_NOTES = ("run/hardening.md", "run/simplify.json", "run/repair.json", "run/failure.txt")
+AUTHOR_NOTES = (
+    "run/hardening.md",
+    "run/simplify.json",
+    "run/repair.json",
+    "run/failure.txt",
+)
 
 
 def _keep_author_notes(package: Path) -> None:
@@ -2934,7 +2935,9 @@ def candidate_row(package: Path, input_row: dict, meta: dict) -> dict:
     """Build the identical provisioned row for admission probes and publication."""
     old_md = input_row["metadata"]
     row = pack.to_row(
-        str(package), task_id=meta["task"], pretest=row_pretest(old_md),
+        str(package),
+        task_id=meta["task"],
+        pretest=row_pretest(old_md),
         protected=pack.Protected.from_tmax(old_md.get("tmax") or {}),
     )
     sized = meta.get("resources") or {}
@@ -2958,7 +2961,9 @@ def _published_row(root: layout.Root, tid: str, rev: int) -> str | None:
     that version or the row is not in data/mix/history."""
     if rev == 0:
         try:
-            version = int(json.loads(root.experiment_json.read_text())["seed_mix_version"])
+            version = int(
+                json.loads(root.experiment_json.read_text())["seed_mix_version"]
+            )
         except (OSError, ValueError, KeyError, TypeError):
             versions = root.mix.versions()
             version = versions[0][0] if versions else None
@@ -3010,10 +3015,14 @@ def _bake_verifier(package: Path, meta: dict) -> bool:
     if not verifier_bake_enabled():
         return False
     uv = os.environ.get("EVOLVE_VERIFIER_BAKE_UV", "uv")
-    result = verifier_bake.bake(package, lock=lambda req: verifier_bake.uv_lock(req, uv=uv))
+    result = verifier_bake.bake(
+        package, lock=lambda req: verifier_bake.uv_lock(req, uv=uv)
+    )
     meta["verifier_bake"] = {"status": result.status, "reason": result.reason}
     if result.status != "baked":
-        log.info("verifier bake %s: %s (%s)", meta["task"], result.status, result.reason)
+        log.info(
+            "verifier bake %s: %s (%s)", meta["task"], result.status, result.reason
+        )
         return False
     verifier_bake.write(package, result)
     log.info(
@@ -3026,9 +3035,7 @@ def _bake_verifier(package: Path, meta: dict) -> bool:
     return True
 
 
-def _prepare_fold_row(
-    package: Path, input_line: str, meta: dict, policy_canary: dict
-) -> dict:
+def _prepare_fold_row(package: Path, input_line: str, meta: dict) -> dict:
     """Strip one package and build its row. Touches only that package."""
     _keep_author_notes(package)
     strip_harness(package)
@@ -3038,10 +3045,7 @@ def _prepare_fold_row(
     # the package ships its own tests/protected_paths.json, which pack.to_row
     # lets override them.
     row = candidate_row(package, json.loads(input_line), meta)
-    if policy_canary.get("ok") and content_hash(row) != policy_canary["candidate_sha256"]:
-        raise ValueError("candidate row changed after its policy canary")
-    # After the canary check, which holds the row as the rewrite produced it;
-    # the bake changes only how that row's verifier gets its interpreter.
+    # The bake changes only how that row's verifier gets its interpreter.
     if _bake_verifier(package, meta):
         row = candidate_row(package, json.loads(input_line), meta)
     return row
@@ -3068,13 +3072,11 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
     deliberately, and a new label lands at the END of the file, which
     rotates the held-out slice. Replace only.
 
-    With policy admission disabled, task validation is the publication gate.
-    Later training groups measure difficulty; old policy-probe records do not
-    impose admission or expiry requirements on this mode.
+    Task validation is the publication gate; later training groups measure
+    difficulty.
     """
     if not accepted:
         return None
-    policy_admission_enabled = PolicyCanaryConfig.from_env().group_size != 0
     mix = root.mix
     rows: dict[str, str] = {}
     order: list[str] = []
@@ -3083,8 +3085,7 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
             iid = json.loads(ln)["metadata"]["instance_id"]
             rows[iid] = ln
             order.append(iid)
-    gated: list[tuple[dict, str, int, dict, str]] = []
-    swapped: list[dict] = []
+    gated: list[tuple[dict, str, int, str]] = []
     for h in accepted:
         meta = h["meta"]
         tid, n = meta["task"], int(meta["input_rev"])
@@ -3093,29 +3094,11 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
         if tid not in rows:
             _finish(h, "rejected", stage="not_in_mix", reason="no longer in the mix")
             continue
-        if meta.get("job") == "swap_back":
-            if lineage_policy.original_id(tid) in rows:
-                swapped.append(h)
-            else:
-                _finish(h, "kept", stage="swap_back", reason="no pinned original in the mix")
-            continue
         if layout.exists(target):
             # Cannot happen while one loop runs: choose() hands out one
             # signal per task per round. A revision is never overwritten.
             _finish(h, "failed", stage="fold", reason=f"{target.name} already exists")
             continue
-        # A revert republishes a revision training already measured.
-        admission = policy_admission_enabled and meta.get("job") != "revert"
-        policy_canary = (meta.get("policy_canary") or {}) if admission else {}
-        if admission:
-            if not policy_canary.get("ok") or "expires_at" not in policy_canary:
-                _finish(h, "kept", stage="policy_canary_missing", reason="no passing current-policy admission check")
-                continue
-            # A storage outage can delay publication after admission has completed.
-            if time.time() >= policy_canary["expires_at"]:
-                meta["route"] = "invalid_signal"
-                _finish(h, "kept", stage="policy_canary_expired", reason="current-policy admission expired before publication")
-                continue
         base = rows[tid]
         if "reverted_to" in meta:
             target_rev = int(meta["reverted_to"])
@@ -3129,7 +3112,7 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
                 )
             else:
                 base = published
-        gated.append((h, tid, n, policy_canary, base))
+        gated.append((h, tid, n, base))
 
     # Each package's strip and row build touch only that package, so they run
     # in parallel; everything after is serial and in batch order. A second
@@ -3138,21 +3121,21 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
     t_prep = time.monotonic()
     prepared: dict[int, Future] = {}
     first: dict[str, int] = {}
-    for i, (_h, tid, _n, _pc, _base) in enumerate(gated):
+    for i, (_h, tid, _n, _base) in enumerate(gated):
         first.setdefault(tid, i)
     workers = min(fold_workers(), len(first))
     if workers > 1:
         with ThreadPoolExecutor(workers, thread_name_prefix="evolve-fold") as pool:
             for i in first.values():
-                h, tid, _n, pc, base = gated[i]
+                h, tid, _n, base = gated[i]
                 prepared[i] = pool.submit(
-                    _prepare_fold_row, h["rewrite"].package, base, h["meta"], pc
+                    _prepare_fold_row, h["rewrite"].package, base, h["meta"]
                 )
     prep_sec = time.monotonic() - t_prep
 
     t_commit = time.monotonic()
     folded = []
-    for i, (h, tid, n, policy_canary, base) in enumerate(gated):
+    for i, (h, tid, n, base) in enumerate(gated):
         try:
             if i in prepared:
                 row = prepared[i].result()
@@ -3164,28 +3147,15 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
                     h["rewrite"].package,
                     base if "reverted_to" in h["meta"] else rows[tid],
                     h["meta"],
-                    policy_canary,
                 )
         except Exception as e:  # noqa: BLE001 -- one malformed package, not the round
             _finish(h, "failed", stage="fold", reason=f"{type(e).__name__}: {e}")
             continue
-        if (
-            lineage_policy.keep_original()
-            and n == 0
-            and lineage_policy.original_id(tid) not in rows
-        ):
-            # Right after the task, not at the end: the held-out slice is the
-            # last rows of the file, and a held-out task is never folded.
-            oid, rows[oid] = lineage_policy.frozen_original(rows[tid])
-            order.insert(order.index(tid) + 1, oid)
         rows[tid] = json.dumps(row, ensure_ascii=False)
         folded.append(
             (h, n + 1, {rk: row["metadata"].get(rk) for rk in ROW_KEYS.values()})
         )
-    for h in swapped:
-        del rows[h["meta"]["task"]]
-        order.remove(h["meta"]["task"])
-    if not folded and not swapped:
+    if not folded:
         return None
     # Renamed only once every row is built, so a loop killed while a batch is
     # being packed leaves no r<N+1> on disk without a mix version naming it.
@@ -3242,22 +3212,6 @@ def fold(root: layout.Root, accepted: list[dict]) -> int | None:
             " ".join(f"{k}={v}" for k, v in res.items()),
             (meta.get("resources") or {}).get("source") or "inherited",
         )
-    for h in swapped:
-        meta, rewrite = h["meta"], h["rewrite"]
-        meta.update({"status": "accepted", "finished": layout.stamp()})
-        layout.write_json_atomic(rewrite.meta, meta)
-        h["status"] = "accepted"
-        layout.append_jsonl(
-            root.evolution.task(meta["task"]).lineage,
-            {
-                "stamp": layout.stamp(),
-                "event": "swap_back",
-                "from_rev": meta["input_rev"],
-                "mix_version": version,
-                "rewrite": f"rewrites/{rewrite.path.name}",
-            },
-        )
-        log.info("swap back %s: r%d left the mix", meta["task"], meta["input_rev"])
     log.info(
         "published mix v%04d (%d rows, %d folded) -> %s",
         version,
@@ -3384,9 +3338,7 @@ def rebuild_status(
     return status
 
 
-def _refresh_status_during_round(
-    root: layout.Root, *, active_tasks: set[str]
-) -> None:
+def _refresh_status_during_round(root: layout.Root, *, active_tasks: set[str]) -> None:
     """Refresh observability without making it a dependency of rewrite work."""
     try:
         rebuild_status(root, active_tasks=active_tasks)
@@ -3498,7 +3450,7 @@ def _groups(run: layout.Run, task: str, listing: dict) -> dict[int, list[Path]]:
             for entry in _names(folder, listing):
                 if not (entry.startswith("g") and entry.endswith(".jsonl")):
                     continue
-                group, sep, _ = entry[1:-len(".jsonl")].partition("-r")
+                group, sep, _ = entry[1 : -len(".jsonl")].partition("-r")
                 if sep and group.isdigit():
                     groups.setdefault(int(group), []).append(folder / entry)
         listing[key] = groups
@@ -3565,9 +3517,8 @@ def _resolved_by(root: layout.Root, s: Signal, listing: dict) -> str | None:
                 continue
             # A whole group, finished after this signal and long enough ago
             # that a signal of its own would already be on disk.
-            if (
-                len(paths) != size
-                or run.signal(task, group).name in _names(run.signals, listing)
+            if len(paths) != size or run.signal(task, group).name in _names(
+                run.signals, listing
             ):
                 continue
             last = max(_record_mtime(path, now) for path in paths)
@@ -3597,15 +3548,7 @@ def _created(s: Signal) -> str:
 
 
 def _defer_reason(root: layout.Root, s: Signal) -> str | None:
-    """Explain why a signal must not start a rewrite: its task is paused, or
-    an easier signal lacks what an easier rewrite needs."""
-    if lineage_policy.retire_after_misses() or lineage_policy.swap_back_enabled():
-        lineage = layout.read_jsonl(root.evolution.task(s.task).lineage)
-        if lineage_policy.swapped_back(lineage):
-            return "paused: swapped back to the original"
-        source = lineage_policy.reverted_at(lineage, int(s.data["rev"]))
-        if source is not None:
-            return f"paused: r{s.data['rev']} is the retire copy of r{source}"
+    """Explain why a signal must not start a rewrite."""
     if s.data["direction"] == "revert":
         return _build_revert_defer_reason(root, s)
     if s.data["direction"] != "easier":
@@ -3633,7 +3576,9 @@ def _build_revert_defer_reason(root: layout.Root, s: Signal) -> str | None:
         return "revert: r0 has no earlier revision"
     lineage = layout.read_jsonl(root.evolution.task(s.task).lineage)
     target = lineage_policy.build_revert_target(lineage, rev)
-    if lineage_policy.copy_source(lineage, rev) == lineage_policy.copy_source(lineage, target):
+    if lineage_policy.copy_source(lineage, rev) == lineage_policy.copy_source(
+        lineage, target
+    ):
         return f"revert: r{rev} already holds r{target}'s package and no other earlier revision builds"
     return None
 
@@ -3873,7 +3818,9 @@ def select_work(
             result["dropped"] += 1
             if not dry:
                 lines.append(
-                    _ledger_entry(s, "dropped", reason="duplicate_group", duplicate_of=earlier)
+                    _ledger_entry(
+                        s, "dropped", reason="duplicate_group", duplicate_of=earlier
+                    )
                 )
         stalled = training_stalled(root) if valid else None
         for s in valid:
@@ -3882,7 +3829,9 @@ def select_work(
                 result["dropped"] += 1
                 if not dry:
                     lines.append(
-                        _ledger_entry(s, "dropped", reason="training_stalled", detail=stalled)
+                        _ledger_entry(
+                            s, "dropped", reason="training_stalled", detail=stalled
+                        )
                     )
             else:
                 why = _resolved_by(root, s, listing)
@@ -3949,7 +3898,11 @@ def select_work(
         path = root.evolution.path / "time_budget.jsonl"
         try:
             with open(path, "a", encoding="utf-8") as f:
-                f.write("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in tb_records))
+                f.write(
+                    "".join(
+                        json.dumps(e, ensure_ascii=False) + "\n" for e in tb_records
+                    )
+                )
         except OSError as e:
             # A copy of ledger lines; the ledger already holds them.
             log.warning("%s not written: %s", path.name, e)
@@ -3972,7 +3925,12 @@ def harder_slot_frac() -> float | None:
 
 
 def slot_order(
-    batch: list[Signal], free: int, *, running_harder: int, workers: int, frac: float | None
+    batch: list[Signal],
+    free: int,
+    *,
+    running_harder: int,
+    workers: int,
+    frac: float | None,
 ) -> list[Signal]:
     """The signals of ``batch`` (newest first) to start in ``free`` slots.
 
@@ -4013,7 +3971,9 @@ class _Closer:
         self._busy: set[str] = set()
         self._working = False
         self._stopping = False
-        self._thread = threading.Thread(target=self._run, name="evolve-closer", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name="evolve-closer", daemon=True
+        )
         self._thread.start()
 
     def submit(self, batch: list[dict]) -> None:
@@ -4036,7 +3996,8 @@ class _Closer:
     def wait_idle(self, timeout: float | None) -> bool:
         with self._cv:
             return self._cv.wait_for(
-                lambda: (not self._queue and not self._working) or self.error is not None,
+                lambda: (not self._queue and not self._working)
+                or self.error is not None,
                 timeout,
             )
 
@@ -4117,7 +4078,10 @@ class _StatusRefresher:
             # status rebuilt when it exits, under _publish_lock, covers it.
             return
         self._thread = threading.Thread(
-            target=self._refresh, args=(set(active_tasks),), name="evolve-status", daemon=True
+            target=self._refresh,
+            args=(set(active_tasks),),
+            name="evolve-status",
+            daemon=True,
         )
         self._thread.start()
 
@@ -4215,16 +4179,11 @@ def run_round(
             stuck: set[str] = set()
 
             def declared_now():
-                canary = bool(PolicyCanaryConfig.from_env().group_size)
-                key = (_mix_key(root.mix.live), canary)
+                key = _mix_key(root.mix.live)
                 if declared_cache.get("key") != key:
-                    input_rows = {} if canary else None
                     blocked: set[str] = set()
                     declared_cache["value"] = (
-                        *read_declared(
-                            root.mix.live, rows_out=input_rows, blocked_out=blocked
-                        ),
-                        input_rows,
+                        *read_declared(root.mix.live, blocked_out=blocked),
                         blocked,
                     )
                     declared_cache["key"] = key
@@ -4246,7 +4205,7 @@ def run_round(
                 )
                 if not batch:
                     return
-                declared, pretests, protecteds, input_rows, blocked = declared_now()
+                declared, pretests, protecteds, blocked = declared_now()
                 for s in batch:
                     if not admission_is_open(dry=dry):
                         break
@@ -4259,7 +4218,6 @@ def run_round(
                             dry=dry,
                             pretests=pretests,
                             protecteds=protecteds,
-                            input_row=input_rows.get(s.task) if input_rows is not None else None,
                             safeguard_blocked=s.task in blocked,
                         )
                     ] = s
@@ -4512,7 +4470,10 @@ def main() -> None:
             root.evolution.path,
         )
         log.info("agent tools staged at %s", tool_bin)
-    log.info("rewriter flags: %s", " ".join(f"{k}={os.environ.get(k, '<default>')}" for k in REWRITER_FLAGS))
+    log.info(
+        "rewriter flags: %s",
+        " ".join(f"{k}={os.environ.get(k, '<default>')}" for k in REWRITER_FLAGS),
+    )
     log.info(
         "rewrite budget at start: %.0fs (%s); %ds reserved for final validation, "
         "%.0fs left for sessions; recomputed every 10 min",

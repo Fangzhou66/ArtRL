@@ -104,7 +104,9 @@ def test_outcome(task):
     want = EXPECTED[task]
     got = vb.plan(PKGS / task)
     if want == "shared":
-        assert isinstance(got, vb.Plan) and got.mode == "shared" and got.request is None, got
+        assert (
+            isinstance(got, vb.Plan) and got.mode == "shared" and got.request is None
+        ), got
         return
     if isinstance(want, str):
         assert isinstance(got, vb.Skip), got
@@ -121,10 +123,15 @@ def test_outcome(task):
 def test_index_options_travel():
     p = vb.plan(PKGS / "index_options_py311")
     assert p.request.index_args == (
-        "--index", "https://download.pytorch.org/whl/cpu",
-        "--index-strategy", "unsafe-best-match",
+        "--index",
+        "https://download.pytorch.org/whl/cpu",
+        "--index-strategy",
+        "unsafe-best-match",
     )
-    assert p.request.requirements[0] == "pytest" and "pytest==8.4.1" in p.request.requirements
+    assert (
+        p.request.requirements[0] == "pytest"
+        and "pytest==8.4.1" in p.request.requirements
+    )
     assert "torch==2.2.0" in p.request.requirements
     args = p.request.resolver_args()
     assert args[:2] == ["--default-index", vb.INDEX_URL]
@@ -155,16 +162,17 @@ def test_rewrite_only_removes_bootstrap_and_swaps_the_call(task):
     assert added and all(vb.PYTEST_CALL in a for a in added), added
     for d in dropped:
         s = d.strip()
-        assert (
-            vb._BOOTSTRAP_RE.fullmatch(s)
-            or re.search(r"(?i)uvx|^-[pw] |^--(index|index-strategy) |^pytest ", s)
+        assert vb._BOOTSTRAP_RE.fullmatch(s) or re.search(
+            r"(?i)uvx|^-[pw] |^--(index|index-strategy) |^pytest ", s
         ), d
     # The pytest arguments, character for character: what followed each uvx
     # call on its line follows the baked call.
     after_old = [
-        old[old.index(call) + len(call):].split("\n", 1)[0] for call in p.uvx_calls
+        old[old.index(call) + len(call) :].split("\n", 1)[0] for call in p.uvx_calls
     ]
-    after_new = [x.split(vb.PYTEST_CALL, 1)[1] for x in new.splitlines() if vb.PYTEST_CALL in x]
+    after_new = [
+        x.split(vb.PYTEST_CALL, 1)[1] for x in new.splitlines() if vb.PYTEST_CALL in x
+    ]
     assert after_old == after_new
     assert ("--ctrf" in old) == ("--ctrf" in new)
 
@@ -226,10 +234,16 @@ def test_bake_files_and_dockerfile(tmp_path):
     df = files["environment/Dockerfile"]
     original = (pkg / "environment/Dockerfile").read_text()
     assert df.startswith(original.rstrip("\n"))
-    tail = df[len(original.rstrip("\n")):]
+    tail = df[len(original.rstrip("\n")) :]
     assert vb.MARKER in tail
-    assert f"COPY --from=ghcr.io/astral-sh/uv:{vb.BUILD_UV} /uv /opt/tmax-verifier-build/uv" in tail
-    assert "COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /opt/tmax-verifier-build/uv-pinned" in tail
+    assert (
+        f"COPY --from=ghcr.io/astral-sh/uv:{vb.BUILD_UV} /uv /opt/tmax-verifier-build/uv"
+        in tail
+    )
+    assert (
+        "COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /opt/tmax-verifier-build/uv-pinned"
+        in tail
+    )
     assert (
         "COPY verifier/requirements.lock verifier/tree_manifest.py verifier/build.sh "
         "/opt/tmax-verifier-build/" in tail
@@ -247,7 +261,10 @@ def test_bake_files_and_dockerfile(tmp_path):
     assert m["python_request"] == "3.12"
     assert m["requirements"] == list(STD + ("numpy", "scipy"))
     assert m["versions"] == {
-        "pytest": "8.4.1", "pytest-json-ctrf": "0.3.5", "numpy": "1.0", "scipy": "1.0"
+        "pytest": "8.4.1",
+        "pytest-json-ctrf": "0.3.5",
+        "numpy": "1.0",
+        "scipy": "1.0",
     }
     assert files["environment/verifier/tree_manifest.py"] == vb.TREE_MANIFEST_PY
 
@@ -266,7 +283,8 @@ def test_build_context_and_row_carry_the_bake(tmp_path):
     assert row is not None, why
     md = row["metadata"]
     assert set(md["build_context"]) >= {
-        "verifier/requirements.lock", "verifier/tree_manifest.py"
+        "verifier/requirements.lock",
+        "verifier/tree_manifest.py",
     }
     assert md["tmax"]["verifier_bake"]["venv"] == "/opt/tmax-verifier"
     assert "verifier/build.sh" in md["build_context"]
@@ -277,7 +295,9 @@ def test_non_root_final_user_is_restored(tmp_path):
     pkg = _copy("apt_curl_source_env", tmp_path)
     df = pkg / "environment/Dockerfile"
     df.write_text(df.read_text() + "USER app\n")
-    tail = vb.bake(pkg, lock=fake_lock).files["environment/Dockerfile"].split(vb.MARKER)[1]
+    tail = (
+        vb.bake(pkg, lock=fake_lock).files["environment/Dockerfile"].split(vb.MARKER)[1]
+    )
     lines = [x for x in tail.splitlines() if x.startswith("USER")]
     assert lines == ["USER root", "USER app"]
 
@@ -288,7 +308,9 @@ def test_bake_is_idempotent(tmp_path):
     again = vb.bake(pkg, lock=lambda r: pytest.fail("resolved twice"))
     assert again.status == "already_baked"
     # A later rewrite that put uvx back is left alone, not half-baked.
-    (pkg / "tests/test.sh").write_text((PKGS / "apt_curl_source_env/tests/test.sh").read_text())
+    (pkg / "tests/test.sh").write_text(
+        (PKGS / "apt_curl_source_env/tests/test.sh").read_text()
+    )
     assert vb.bake(pkg, lock=fake_lock).status == "skipped"
 
 
@@ -335,9 +357,13 @@ def test_fold_bakes_only_with_the_flag(tmp_path, monkeypatch):
     import evolve_ondella as od
 
     pkg = _copy("apt_curl_source_env", tmp_path)
-    monkeypatch.setattr(od, "candidate_row", lambda package, row, meta: {
-        "test_sh": (Path(package) / "tests/test.sh").read_text()
-    })
+    monkeypatch.setattr(
+        od,
+        "candidate_row",
+        lambda package, row, meta: {
+            "test_sh": (Path(package) / "tests/test.sh").read_text()
+        },
+    )
     monkeypatch.setattr(vb, "uv_lock", lambda req, uv="uv": fake_lock(req))
     monkeypatch.setattr(od, "strip_harness", lambda p: None)
     monkeypatch.setattr(od, "_keep_author_notes", lambda p: None)
@@ -345,12 +371,12 @@ def test_fold_bakes_only_with_the_flag(tmp_path, monkeypatch):
 
     monkeypatch.delenv("EVOLVE_VERIFIER_BAKE", raising=False)
     meta = {"task": "t"}
-    row = od._prepare_fold_row(pkg, line, meta, {})
+    row = od._prepare_fold_row(pkg, line, meta)
     assert "uvx" in row["test_sh"] and "verifier_bake" not in meta
     assert not (pkg / "environment/verifier").exists()
 
     monkeypatch.setenv("EVOLVE_VERIFIER_BAKE", "1")
-    row = od._prepare_fold_row(pkg, line, meta, {})
+    row = od._prepare_fold_row(pkg, line, meta)
     assert vb.PYTEST_CALL in row["test_sh"]
     assert meta["verifier_bake"] == {"status": "baked", "reason": ""}
     assert (pkg / "environment/verifier/manifest.json").is_file()
@@ -384,7 +410,10 @@ def test_shared_bake_files_and_dockerfile(tmp_path):
     assert r.status == "baked", r.reason
     assert "environment/verifier/requirements.lock" not in r.files
     tail = r.files["environment/Dockerfile"].split(vb.MARKER)[1]
-    assert "COPY verifier/tree_manifest.py verifier/build.sh /opt/tmax-verifier-build/" in tail
+    assert (
+        "COPY verifier/tree_manifest.py verifier/build.sh /opt/tmax-verifier-build/"
+        in tail
+    )
     assert "RUN sh /opt/tmax-verifier-build/build.sh shared" in tail
     m = r.manifest
     assert m["mode"] == "shared" and m["copied_from"] == "/opt/verifier"
@@ -400,15 +429,21 @@ def test_shared_bake_files_and_dockerfile(tmp_path):
 @pytest.mark.parametrize(
     "script, reason",
     [
-        ('PYTHON=python3\n"$PYTHON" -m pytest /tests/test_outputs.py\n', "test.sh's PYTHON"),
-        ("/usr/bin/python3 -m pytest /tests\n", "test.sh runs no pytest call on /opt/verifier"),
         (
-            "PYTHON=/opt/verifier/bin/python\n\"$PYTHON\" -m pytest /tests\n"
+            'PYTHON=python3\n"$PYTHON" -m pytest /tests/test_outputs.py\n',
+            "test.sh's PYTHON",
+        ),
+        (
+            "/usr/bin/python3 -m pytest /tests\n",
+            "test.sh runs no pytest call on /opt/verifier",
+        ),
+        (
+            'PYTHON=/opt/verifier/bin/python\n"$PYTHON" -m pytest /tests\n'
             "/opt/verifier/bin/pip list\n",
             "test.sh line names /opt/verifier another way",
         ),
         (
-            "PYTHON=/opt/verifier/bin/python\n\"$PYTHON\" -m pytest /tests\nuv pip list\n",
+            'PYTHON=/opt/verifier/bin/python\n"$PYTHON" -m pytest /tests\nuv pip list\n',
             "test.sh runs uv beside",
         ),
     ],
@@ -421,8 +456,12 @@ def test_shared_rewrite_leaves_other_shapes(script, reason):
 def test_v1_bake_is_not_taken_for_a_shared_image(tmp_path):
     pkg = _copy("apt_curl_source_env", tmp_path)
     df = pkg / "environment/Dockerfile"
-    df.write_text(df.read_text() + "\n# tmax verifier_bake v1\nRUN true /opt/verifier\n")
-    assert vb.plan(pkg).reason.startswith("the package was baked by an older verifier_bake")
+    df.write_text(
+        df.read_text() + "\n# tmax verifier_bake v1\nRUN true /opt/verifier\n"
+    )
+    assert vb.plan(pkg).reason.startswith(
+        "the package was baked by an older verifier_bake"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -464,7 +503,20 @@ def _run_build(tmp_path, mode_args, image_pythons, fail="", build_sh=None):
         (build / uv).chmod(0o755)
     tools = tmp_path / "tools"
     tools.mkdir()
-    for name in ("sh", "cut", "cat", "chmod", "rm", "mkdir", "ln", "echo", "env", "sed", "cp", "grep"):
+    for name in (
+        "sh",
+        "cut",
+        "cat",
+        "chmod",
+        "rm",
+        "mkdir",
+        "ln",
+        "echo",
+        "env",
+        "sed",
+        "cp",
+        "grep",
+    ):
         src = shutil.which(name)
         assert src, name
         os.symlink(src, tools / name)
@@ -488,7 +540,9 @@ def _run_build(tmp_path, mode_args, image_pythons, fail="", build_sh=None):
     }
     r = subprocess.run(
         [str(tools / "sh"), str(build / "build.sh"), *mode_args],
-        env=env, capture_output=True, text=True,
+        env=env,
+        capture_output=True,
+        text=True,
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert (root / "tmax-verifier.sha256").is_file() and not build.exists()
@@ -497,7 +551,11 @@ def _run_build(tmp_path, mode_args, image_pythons, fail="", build_sh=None):
 
 def _installed(calls):
     """(uv, version) of every interpreter install, in order."""
-    return [(c.split()[0], c.split()[-1]) for c in calls if c.split()[1:3] == ["python", "install"]]
+    return [
+        (c.split()[0], c.split()[-1])
+        for c in calls
+        if c.split()[1:3] == ["python", "install"]
+    ]
 
 
 def _uv(calls):
@@ -505,20 +563,29 @@ def _uv(calls):
 
 
 def test_build_takes_the_image_python_patch(tmp_path):
-    calls = _run_build(tmp_path, ["uvx", "3.13", "--default-index", vb.INDEX_URL],
-                       [("usr-bin", "python3", "3.13.18")])
+    calls = _run_build(
+        tmp_path,
+        ["uvx", "3.13", "--default-index", vb.INDEX_URL],
+        [("usr-bin", "python3", "3.13.18")],
+    )
     assert _installed(calls) == [("uv", "3.13.18")]
-    assert any(c.startswith("venv --allow-existing --python 3.13.18 ") for c in _uv(calls))
     assert any(
-        c.startswith("pip sync") and "--require-hashes" in c and vb.INDEX_URL in c for c in _uv(calls)
+        c.startswith("venv --allow-existing --python 3.13.18 ") for c in _uv(calls)
+    )
+    assert any(
+        c.startswith("pip sync") and "--require-hashes" in c and vb.INDEX_URL in c
+        for c in _uv(calls)
     )
 
 
 def test_build_follows_uvs_path_order(tmp_path):
     # python3 in the first directory is the wrong minor; uvx moves on and takes
     # python3.12 from the next one.
-    calls = _run_build(tmp_path, ["uvx", "3.12"],
-                       [("a", "python3", "3.13.5"), ("b", "python3.12", "3.12.3")])
+    calls = _run_build(
+        tmp_path,
+        ["uvx", "3.12"],
+        [("a", "python3", "3.13.5"), ("b", "python3.12", "3.12.3")],
+    )
     assert _installed(calls) == [("uv", "3.12.3")]
 
 
@@ -531,15 +598,21 @@ def test_build_follows_uvs_path_order(tmp_path):
         ([("a", "python3", "3.12.3")], "3.12.4"),  # a patch request the image misses
     ],
 )
-def test_build_keeps_the_request_without_a_matching_image_python(tmp_path, image, request_):
+def test_build_keeps_the_request_without_a_matching_image_python(
+    tmp_path, image, request_
+):
     # uvx's own download: test.sh's pinned uv picks the patch, not the build uv.
     calls = _run_build(tmp_path, ["uvx", request_], image)
     assert _installed(calls) == [("uv-pinned", request_)]
-    assert any(c.startswith(f"venv --allow-existing --python {request_} ") for c in _uv(calls))
+    assert any(
+        c.startswith(f"venv --allow-existing --python {request_} ") for c in _uv(calls)
+    )
 
 
 def test_build_falls_back_when_the_patch_has_no_build(tmp_path):
-    calls = _run_build(tmp_path, ["uvx", "3.11"], [("a", "python3", "3.11.99")], fail="3.11.99")
+    calls = _run_build(
+        tmp_path, ["uvx", "3.11"], [("a", "python3", "3.11.99")], fail="3.11.99"
+    )
     assert _installed(calls) == [("uv", "3.11.99"), ("uv-pinned", "3.11")]
 
 
@@ -589,19 +662,29 @@ def test_no_fallthrough_flag_only_changes_shared_bakes(tmp_path, monkeypatch):
     monkeypatch.delenv(vb.NO_FALLTHROUGH_ENV, raising=False)
     off = vb.bake(shared, lock=lambda req: pytest.fail("shared mode resolves nothing"))
     assert off.files["environment/verifier/build.sh"] == vb.BUILD_SH
-    assert off.manifest["build_script_sha256"] == hashlib.sha256(vb.BUILD_SH.encode()).hexdigest()
+    assert (
+        off.manifest["build_script_sha256"]
+        == hashlib.sha256(vb.BUILD_SH.encode()).hexdigest()
+    )
     assert "fallthrough_live_site" not in off.manifest
     monkeypatch.setenv(vb.NO_FALLTHROUGH_ENV, "1")
     on = vb.bake(shared, lock=lambda req: pytest.fail("shared mode resolves nothing"))
     assert on.files["environment/verifier/build.sh"] == vb.BUILD_SH_NO_FALLTHROUGH
-    assert on.manifest["build_script_sha256"] == hashlib.sha256(vb.BUILD_SH_NO_FALLTHROUGH.encode()).hexdigest()
+    assert (
+        on.manifest["build_script_sha256"]
+        == hashlib.sha256(vb.BUILD_SH_NO_FALLTHROUGH.encode()).hexdigest()
+    )
     assert on.manifest["fallthrough_live_site"] is False
-    assert vb.build_script(vb.Request.__new__(vb.Request)) == vb.BUILD_SH  # uvx mode never changes
+    assert (
+        vb.build_script(vb.Request.__new__(vb.Request)) == vb.BUILD_SH
+    )  # uvx mode never changes
 
 
 def test_build_shared_refuses_a_path_pth(tmp_path):
     _shared_venv(tmp_path, pth="/app/src\n")
-    with pytest.raises(AssertionError, match=r"a \.pth in \S*/opt/verifier names a path"):
+    with pytest.raises(
+        AssertionError, match=r"a \.pth in \S*/opt/verifier names a path"
+    ):
         _run_build(tmp_path, ["shared"], [])
 
 
@@ -662,7 +745,9 @@ def test_hardened_rewrite_parses_and_leaves_no_uv(task):
     p = vb.plan(PKGS_HARDENED / task)
     r = subprocess.run(["bash", "-n"], input=p.test_sh, text=True, capture_output=True)
     assert r.returncode == 0, r.stderr
-    assert not re.search(r"\buvx?\b|astral\.sh|\.local/bin|\.cargo", vb._code_text(p.test_sh))
+    assert not re.search(
+        r"\buvx?\b|astral\.sh|\.local/bin|\.cargo", vb._code_text(p.test_sh)
+    )
     call = vb.PYTEST_CALL if p.mode == "uvx" else vb.SHARED_PYTEST_CALL
     assert p.test_sh.count(call) == 1
     assert vb.test_sh_is_baked(p.test_sh)
@@ -690,31 +775,42 @@ def test_hardened_shared_runpy_call_and_checks():
     p = vb.plan(PKGS_HARDENED / "shared_runpy_pip_install")
     lines = p.test_sh.splitlines()
     pytest_line = next(x for x in lines if vb.SHARED_PYTEST_CALL in x)
-    assert pytest_line.startswith(vb.SHARED_PYTEST_CALL + " --ctrf /logs/verifier/ctrf.json /tests/test_outputs.py")
+    assert pytest_line.startswith(
+        vb.SHARED_PYTEST_CALL
+        + " --ctrf /logs/verifier/ctrf.json /tests/test_outputs.py"
+    )
     assert "run_module" not in pytest_line
     # pip and the `import pytest` check still run through runpy / -c on the
     # baked interpreter, as they ran on /opt/verifier's.
     pip = next(x for x in lines if 'run_module("pip"' in x)
     assert pip.startswith('"$PYTHON" -c ')
-    assert any("import pytest\" >/dev/null" in x for x in lines)
+    assert any('import pytest" >/dev/null' in x for x in lines)
     assert "  PYTHON=/opt/tmax-verifier/bin/python" in lines
 
 
-@pytest.mark.parametrize("prefix", [
-    # 1cd4738f: drop "" and ".", append the working directory
-    'import sys; sys.path[:]=[p for p in sys.path if p not in ("",".")]; '
-    'sys.path.append(__import__("os").getcwd()); ',
-    # its parent ea3b0427: drop them only
-    'import sys; sys.path[:]=[p for p in sys.path if p not in ("",".")]; ',
-])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        # 1cd4738f: drop "" and ".", append the working directory
+        'import sys; sys.path[:]=[p for p in sys.path if p not in ("",".")]; '
+        'sys.path.append(__import__("os").getcwd()); ',
+        # its parent ea3b0427: drop them only
+        'import sys; sys.path[:]=[p for p in sys.path if p not in ("",".")]; ',
+    ],
+)
 def test_shared_runpy_forms(prefix):
     call = (
-        f"\"$PYTHON\" -c '{prefix}import runpy; sys.argv[0]=\"pytest\"; "
-        "runpy.run_module(\"pytest\", run_name=\"__main__\", alter_sys=True)' /tests/test_outputs.py -rA\n"
+        f'"$PYTHON" -c \'{prefix}import runpy; sys.argv[0]="pytest"; '
+        'runpy.run_module("pytest", run_name="__main__", alter_sys=True)\' /tests/test_outputs.py -rA\n'
     )
-    got = vb.rewrite_shared_test_sh("#!/bin/bash\nPYTHON=/opt/verifier/bin/python\n" + call)
+    got = vb.rewrite_shared_test_sh(
+        "#!/bin/bash\nPYTHON=/opt/verifier/bin/python\n" + call
+    )
     assert isinstance(got, vb.Plan), got
-    assert f"{vb.SHARED_PYTEST_CALL} /tests/test_outputs.py -rA" in got.test_sh.splitlines()
+    assert (
+        f"{vb.SHARED_PYTEST_CALL} /tests/test_outputs.py -rA"
+        in got.test_sh.splitlines()
+    )
 
 
 def test_hardened_bake_leaves_pytest_ini(tmp_path):
@@ -735,7 +831,9 @@ def test_hardened_bake_leaves_pytest_ini(tmp_path):
 
 def test_baked_call_turns_autoload_off_and_names_its_plugins():
     shared, uvx = vb.SHARED_PYTEST_CALL, vb.PYTEST_CALL
-    assert shared.startswith("PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 /opt/tmax-verifier/bin/python -B -P -s -m pytest")
+    assert shared.startswith(
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 /opt/tmax-verifier/bin/python -B -P -s -m pytest"
+    )
     # shared rows ran with PATH as the image set it, and still do
     assert "PATH" not in shared.replace("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "")
     # uvx rows: the tool env's bin first on PATH, as uvx puts it
@@ -756,45 +854,76 @@ def test_build_shadows_sitecustomize(tmp_path, mode):
     assert (site / "sitecustomize.py").read_text() == ""
     assert (site / "usercustomize.py").read_text() == ""
     manifest = (tmp_path / "opt/tmax-verifier.manifest").read_bytes()
-    assert b" site/sitecustomize.py\n" in manifest and b" site/usercustomize.py\n" in manifest
+    assert (
+        b" site/sitecustomize.py\n" in manifest
+        and b" site/usercustomize.py\n" in manifest
+    )
 
 
 def test_build_keeps_a_copied_sitecustomize(tmp_path):
     shared = _shared_venv(tmp_path)
     (shared / "lib/python3.13/site-packages/sitecustomize.py").write_text("x = 1\n")
     _run_build(tmp_path, ["shared"], [])
-    assert (tmp_path / "opt/tmax-verifier/site/sitecustomize.py").read_text() == "x = 1\n"
+    assert (
+        tmp_path / "opt/tmax-verifier/site/sitecustomize.py"
+    ).read_text() == "x = 1\n"
 
 
 def test_build_writes_the_plugin_args_into_the_tree(tmp_path):
     _run_build(tmp_path, ["uvx", "3.13"], [("a", "python3", "3.13.18")])
     tree = tmp_path / "opt/tmax-verifier"
     assert (tree / "pytest-plugin-args").read_text() == "-p stub_plugin\n"
-    assert b" pytest-plugin-args\n" in (tmp_path / "opt/tmax-verifier.manifest").read_bytes()
+    assert (
+        b" pytest-plugin-args\n"
+        in (tmp_path / "opt/tmax-verifier.manifest").read_bytes()
+    )
 
 
 def _dist(site: Path, name: str, module: str) -> None:
     d = site / f"{name}-1.0.dist-info"
     d.mkdir(parents=True)
     (d / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
-    (d / "entry_points.txt").write_text(f"[pytest11]\n{name} = {module}\n[console_scripts]\nx = y:z\n")
+    (d / "entry_points.txt").write_text(
+        f"[pytest11]\n{name} = {module}\n[console_scripts]\nx = y:z\n"
+    )
 
 
 def test_plugin_list_reads_only_the_envs_own_site_packages(tmp_path):
     """The build step's listing, run in a real venv whose .pth appends a
     directory holding a planted dist-info (as the shared fall-through does)."""
-    snippet = re.search(r"\"\$V/bin/python\" -I -B -c '\n(.*?)' > \"\$V/pytest-plugin-args\"", vb.BUILD_SH, re.S).group(1)
+    snippet = re.search(
+        r"\"\$V/bin/python\" -I -B -c '\n(.*?)' > \"\$V/pytest-plugin-args\"",
+        vb.BUILD_SH,
+        re.S,
+    ).group(1)
     venv = tmp_path / "venv"
-    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True
+    )
     py = venv / "bin/python"
-    own = Path(subprocess.run([str(py), "-I", "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
-                              capture_output=True, text=True, check=True).stdout.strip())
+    own = Path(
+        subprocess.run(
+            [
+                str(py),
+                "-I",
+                "-c",
+                "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    )
     _dist(own, "pytest_json_ctrf", "pytest_jsonctrf.plugin")
     _dist(own, "pytest_timeout", "pytest_timeout:plugin_object")
     planted = tmp_path / "workspace"
     _dist(planted, "evil", "evil_plugin")
-    (own / "zz_fallthrough.pth").write_text(f"import sys; sys.path.append({str(planted)!r})\n")
-    out = subprocess.run([str(py), "-I", "-B", "-c", snippet], capture_output=True, text=True, check=True).stdout
+    (own / "zz_fallthrough.pth").write_text(
+        f"import sys; sys.path.append({str(planted)!r})\n"
+    )
+    out = subprocess.run(
+        [str(py), "-I", "-B", "-c", snippet], capture_output=True, text=True, check=True
+    ).stdout
     assert out == "-p pytest_jsonctrf.plugin -p pytest_timeout\n"
 
 
@@ -802,16 +931,35 @@ def test_own_sitecustomize_shadows_one_a_pth_appends(tmp_path):
     """In a real venv whose .pth appends a directory holding sitecustomize.py
     (the shared fall-through), that module runs -- unless the env has its own."""
     venv = tmp_path / "venv"
-    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True
+    )
     py = str(venv / "bin/python")
-    own = Path(subprocess.run([py, "-I", "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
-                              capture_output=True, text=True, check=True).stdout.strip())
+    own = Path(
+        subprocess.run(
+            [
+                py,
+                "-I",
+                "-c",
+                "import sysconfig; print(sysconfig.get_paths()['purelib'])",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    )
     planted = tmp_path / "workspace"
     planted.mkdir()
     (planted / "sitecustomize.py").write_text("print('PLANTED')\n")
-    (own / "zz_fallthrough.pth").write_text(f"import sys; sys.path.append({str(planted)!r})\n")
-    run = lambda: subprocess.run([py, "-B", "-P", "-s", "-c", "pass"], capture_output=True, text=True,
-                                 cwd=tmp_path).stdout
+    (own / "zz_fallthrough.pth").write_text(
+        f"import sys; sys.path.append({str(planted)!r})\n"
+    )
+    run = lambda: subprocess.run(
+        [py, "-B", "-P", "-s", "-c", "pass"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    ).stdout
     assert run() == "PLANTED\n"  # the hole
     (own / "sitecustomize.py").write_text("")
     assert run() == ""

@@ -89,7 +89,7 @@ mv "$ENVFILE.new" "$ENVFILE"
 systemctl --user stop "$UNIT" 2>/dev/null
 systemd-run --user --unit="$UNIT" --collect --working-directory="$TRL_BASE" \
   -p EnvironmentFile="$ENVFILE" \
-  bash -c "exec $PY $EVO/evolve_ondella.py --interval $INTERVAL --workers $WORKERS >> $LOG 2>&1"
+  bash -c "exec $PY $EVO/run_loop.py --reproduce --interval $INTERVAL --workers $WORKERS >> $LOG 2>&1"
 sleep 8
 echo "unit $UNIT: $(systemctl --user is-active "$UNIT")"
 systemctl --user show "$UNIT" -p MainPID -p ActiveEnterTimestamp

@@ -42,9 +42,13 @@ def test_staging_skips_history_record_and_horizon_when_on():
     # The rewrite path gates every history writer on no_history(job) (EVOLVE_HISTORY_HARDER passes the
     # job through); keep the gates in place.
     src = Path(eo.__file__).read_text()
-    assert "n_history = 0 if no_history(job) else _write_history(" in src
-    assert "if not no_history(job):\n        _write_record(root, task, rewrite)" in src
-    assert 'if hier_memory() and job in ("harder", "easier") and not no_history(job):' in src
+    collapsed = " ".join(src.split())
+    assert "no_history(job) else _write_history(" in collapsed
+    assert "if not no_history(job): _write_record(root, task, rewrite)" in collapsed
+    assert (
+        'if hier_memory() and job in ("harder", "easier") and not no_history(job):'
+        in collapsed
+    )
 
 
 class _Task:
@@ -89,7 +93,10 @@ def test_student_feedback_previous_revision_follows_no_history(monkeypatch, tmp_
     monkeypatch.delenv("EVOLVE_NO_HISTORY", raising=False)
     sig = _harder_signal()
     eo._attach_student_feedback(sig, task, job="harder", rev=1)
-    assert sig["student_feedback"]["previous_revision"] == {"rev": 0, "instruction": "old instruction"}
+    assert sig["student_feedback"]["previous_revision"] == {
+        "rev": 0,
+        "instruction": "old instruction",
+    }
     monkeypatch.setenv("EVOLVE_NO_HISTORY", "1")
     sig = _harder_signal()
     eo._attach_student_feedback(sig, task, job="harder", rev=1)

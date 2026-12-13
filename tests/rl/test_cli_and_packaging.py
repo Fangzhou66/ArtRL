@@ -174,7 +174,7 @@ class TestCliBasicsAndInfo:
         assert secret_anthropic not in captured.err
         assert f"art-rl {art_rl.__version__}" in captured.out
         assert "backbone/torchtitan/core/torchtitan" in captured.out
-        for extra in ("evolve", "tinker", "math", "dev", "torchtitan-gpu"):
+        for extra in ("evolve", "tinker", "swe", "dev", "torchtitan-gpu"):
             assert extra in captured.out
         assert "TINKER_API_KEY" in captured.out
         assert "DAYTONA_API_KEY" in captured.out
@@ -197,7 +197,7 @@ class TestCliBasicsAndInfo:
         assert set(payload["extras"]) == {
             "evolve",
             "tinker",
-            "math",
+            "swe",
             "dev",
             "torchtitan-gpu",
         }
@@ -296,8 +296,9 @@ class TestCliDispatchAndMissingExtras:
             sys.executable,
             "-m",
             "pytest",
-            "examples/math_tinker_free",
+            "examples/swe_tinker_free",
             "examples/quickstart_rewrite",
+            "backbone/torchtitan/rl/examples/countdown/test_countdown.py",
             "-q",
         ]
 
