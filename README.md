@@ -67,7 +67,7 @@ Optional extras: `".[dev]"` (local tests &amp; lint), `".[math]"` ($0 free-tier 
 
 ### 1. Plug ART-RL into any RL loop (5 lines)
 
-Works with **TorchTitan, Tinker, veRL, TRL, OpenRLHF, or your own loop**. The trainer and evolver communicate solely through files under one root directory:
+ArtRL is a hook for any RL engine (**TorchTitan, Tinker, veRL, TRL, OpenRLHF, or your own loop**); our main demo is an async RL stack we built from scratch on TorchTitan. Trainer and evolver share only files under one root:
 
 ```python
 from art_rl import ArtRL
