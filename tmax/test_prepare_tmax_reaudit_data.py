@@ -535,6 +535,27 @@ def test_package_sha_rule_matches_the_split_builder():
         ) == _content_sha(files)
 
 
+def test_training_content_tracks_payload_across_source_and_order_changes():
+    summary, rows, work = _prepare([HOOKED, UNHOOKED])
+    path = pathlib.Path(work).parent / "out.jsonl"
+    expected = SNAPSHOT.training_content_sha256(path)
+    rows.reverse()
+    for row in rows:
+        row["metadata"].update(source={"revision": "a" * 40}, corpus="renamed")
+    R.write_jsonl(rows, str(path))
+    assert SNAPSHOT.training_content_sha256(path) == expected
+    rows[0]["metadata"]["tmax"]["test_sh"] += "\n# changed\n"
+    R.write_jsonl(rows, str(path))
+    assert SNAPSHOT.training_content_sha256(path) != expected
+    R.write_jsonl([rows[0], rows[0]], str(path))
+    try:
+        SNAPSHOT.training_content_sha256(path)
+    except R.RefuseError as error:
+        assert "duplicate task ID" in str(error)
+    else:
+        raise AssertionError("a duplicate must not replace a previously hashed row")
+
+
 def test_a_tar_member_outside_the_task_root_refuses():
     d = pathlib.Path(tempfile.mkdtemp())
     p = d / "bad.tar"
@@ -622,6 +643,128 @@ def test_main_is_resolved_once_and_all_downloads_are_checked():
             assert "Hub digest" in str(e)
         else:
             raise AssertionError("a transport digest mismatch must refuse")
+
+
+def test_two_file_snapshot_keeps_logical_paths_online_and_offline():
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    parquet, tar, work = _fixture([HOOKED, UNHOOKED])
+    out = pathlib.Path(work).parent / "paired.jsonl"
+    table = pq.read_table(parquet)
+    table = table.set_column(
+        table.column_names.index("shard"), "shard", pa.array([R.TASKS_TAR] * 2)
+    )
+    pq.write_table(table, parquet)
+    paths = {R.TASKS_PARQUET: parquet, R.TASKS_TAR: tar}
+    snapshot = SimpleNamespace(
+        sha="d" * 40,
+        siblings=[SimpleNamespace(rfilename=name, lfs=None) for name in paths],
+    )
+    calls = []
+
+    def download(repo, name, **kwargs):
+        calls.append((name, kwargs["revision"]))
+        return paths[name]
+
+    hub = SimpleNamespace(
+        HfApi=lambda **kw: SimpleNamespace(dataset_info=lambda *a, **k: snapshot),
+        hf_hub_download=download,
+    )
+    with patch.dict(sys.modules, {"huggingface_hub": hub}), patch.object(
+        sys, "argv", ["prepare", "--out", str(out)]
+    ):
+        R.main()
+    assert calls == [(name, snapshot.sha) for name in paths]
+    manifest = json.loads(out.with_suffix(".manifest.json").read_text())
+    assert set(manifest["files"]) == set(paths)
+    assert manifest["preparation"]["rows"] == 2
+    # A paired archive carries final allocations, even below the legacy floor.
+    assert all(
+        json.loads(line)["metadata"]["daytona_disk_gb"] == 1
+        for line in out.read_text().splitlines()
+    )
+    assert manifest["revision"] == snapshot.sha
+    with patch.object(
+        sys, "argv", ["prepare", "--out", str(out), "--tar", tar, "--parquet", parquet]
+    ):
+        R.main()
+    local = json.loads(out.with_suffix(".manifest.json").read_text())
+    assert local["revision"] is None
+    assert local["files"] == manifest["files"]
+    assert local["output"]["sha256"] == manifest["output"]["sha256"]
+
+
+def test_paired_snapshot_infers_both_paths_but_validates_the_archive():
+    import pyarrow.parquet as pq
+
+    parquet, tar, work = _fixture([HOOKED, UNHOOKED])
+    table = pq.read_table(parquet)
+    table = table.append_column("solution_format", [["terminus_tmux_actions_v1"] * 2])
+    for col in ("member_prefix", "shard"):
+        pq.write_table(table.drop([col]), parquet)
+        try:
+            R.load_split(parquet)
+        except R.RefuseError as error:
+            assert col in str(error)
+        else:
+            raise AssertionError("partially declared archive layout accepted")
+    pq.write_table(table.drop(["member_prefix", "shard"]), parquet)
+    rows = R.load_split(parquet)
+    assert all(
+        r["member_prefix"] == "tasks/" + r["task_id"] and r["shard"] == R.TASKS_TAR
+        for r in rows
+    )
+    tasks = R.verify_and_extract(tar, rows, work)
+    tid = rows[0]["task_id"]
+    rows[0].update(validated_test_timeout_s=900, safeguard_blocked=True)
+    verifier = pathlib.Path(tasks) / tid / "environment/verifier"
+    verifier.mkdir()
+    (verifier / "manifest.json").write_text('{"packages": []}')
+    built, _ = R.build_rows(tasks, rows, resource_map={})
+    metadata = {r["label"]: r["metadata"] for r in built}
+    assert metadata[tid]["tmax"]["verifier_bake"] == {"packages": []}
+    assert metadata[tid]["verifier_timeout_sec"] == 900
+    assert metadata[tid]["safeguard_blocked"] is True
+    assert "safeguard_blocked" not in metadata[rows[1]["task_id"]]
+
+
+def test_mixed_layouts_and_incomplete_snapshots_are_refused():
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    for names in (
+        (R.TASKS_PARQUET,),
+        (R.TASKS_PARQUET, R.HF_TAR),
+        (R.HF_PARQUET, R.HF_TAR),
+    ):
+        try:
+            SNAPSHOT.snapshot_layout(names)
+        except R.RefuseError:
+            pass
+        else:
+            raise AssertionError(f"incomplete snapshot accepted: {names}")
+    parquet, tar, work = _fixture([HOOKED, UNHOOKED])
+    table = pq.read_table(parquet)
+    for shards in ([R.TASKS_TAR, R.HF_TAR], ["other.tar"] * 2, [R.HF_TAR] * 2):
+        pq.write_table(
+            table.set_column(
+                table.column_names.index("shard"), "shard", pa.array(shards)
+            ),
+            parquet,
+        )
+        try:
+            R.prepare(
+                parquet_path=parquet,
+                tar_path=tar,
+                work_dir=work,
+                out=str(pathlib.Path(work).parent / "out.jsonl"),
+                expected_shard=R.TASKS_TAR,
+            )
+        except R.RefuseError as error:
+            assert "shard" in str(error)
+        else:
+            raise AssertionError("an invalid shard declaration must be refused")
 
 
 def test_schema_types_and_peak_membership_are_checked():

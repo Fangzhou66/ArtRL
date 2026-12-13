@@ -83,13 +83,13 @@ The preparers are alternatives for different inputs, not a chain:
 | TerminalWorld / RTS task packages | `prepare_rts_data.py` | Rows for that corpus; quality filtering and sizing are separate. |
 | Published TMax reaudit | `prepare_tmax_reaudit_data.py` | One resolved HF snapshot, checked TMax rows, integrity hooks and protected lists. |
 | Original AI2 TMax corpus | `prepare_tmax_data.py` | Original-corpus rows; this is not the reaudit input. |
-| Consolidated seed mix | `repro_9b.sh` (or `--seed-release DIR`) | Prepares or reuses the seed mix (`mix.jsonl`) and source packages before initializing the experiment root. |
+| Consolidated seed mix | `repro_9b.sh` (or `--prepared-dir DIR`) | Prepares or reuses the seed mix (`mix.jsonl`) and source packages before initializing the experiment root. |
 | Terminal-Bench 2.1 | `prepare_tb2_1_data.py` | Separate evaluation JSONL. Never concatenate it into training data. |
 
-The recommended entry point is [`repro_9b.sh`](repro_9b.sh), which prepares (or reuses via `--seed-release DIR`) the seed mix, initializes the experiment root, and launches [`start.sh`](start.sh):
+The recommended entry point is [`repro_9b.sh`](repro_9b.sh), which prepares (or reuses via `--prepared-dir DIR`) the seed mix, initializes the experiment root, and launches [`start.sh`](start.sh):
 
 ```text
-tmax/runbook/repro_9b.sh [--seed-release DIR] → tmax/new_root.py → start.sh
+tmax/runbook/repro_9b.sh [--prepared-dir DIR] → tmax/new_root.py → start.sh
 ```
 
 ## First experiment from seed data
@@ -105,12 +105,12 @@ bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
 ```
 
 `repro_9b.sh` prepares the seed mix and Terminal-Bench 2.1 eval JSONL, creates
-the experiment root, and invokes [`start.sh`](start.sh). Pass `--seed-release DIR`
+the experiment root, and invokes [`start.sh`](start.sh). Pass `--prepared-dir DIR`
 to reuse an already prepared seed directory (or `--seed-config FILE` to point at
 a custom seed configuration).
 
 To initialize an experiment root manually from an existing prepared seed
-directory (`/absolute/path/seed-release`):
+directory (`/absolute/path/prepared-mix`):
 
 ```bash
 set -a
@@ -120,19 +120,16 @@ export TRL_TT="$PWD" PYTHONPATH="$PWD:$PWD/backbone/torchtitan/core"
 PY="$TRL_VENV/bin/python"
 
 "$PY" "$TRL_TT/tmax/new_root.py" --base "$TRL_BASE" \
-  --data-release /absolute/path/seed-release \
+  --prepared-dir /absolute/path/prepared-mix \
   --profile "$TRL_PROFILE" --bin /absolute/path/bin \
   --purpose "ART-RL with TB-2.1 evaluation and evolution"
 bash "$TRL_TT/tmax/runbook/start.sh" /absolute/path/run.env --dry-run
 ```
 
-The preparer defaults to HF `main`, resolves it once, and downloads all three
-files at that commit. Pass `--revision <commit-or-tag>` to reproduce a release.
-No source-code SHA or row/column-count update is needed for compatible data
-publishes. The output manifest records the commit and file hashes; package
-content hashes, task membership, required columns and hook pairing still have
-to agree. Local `--parquet/--tar [--peaks]` inputs are also supported, with their
-hashes recorded and no claimed Hub identity.
+The [default snapshot](../../evolve/PREPROCESSING.md) can be read anonymously.
+The standalone reaudit preparer resolves a Hub revision once and also accepts
+local `--parquet` and `--tar` inputs. It verifies task membership and package
+hashes before building rows.
 
 TMax RAM and disk allocations come from that snapshot's current total peaks.
 No environment baseline is subtracted, and older agent/oracle sizing cannot

@@ -16,6 +16,28 @@ MEM_CAP_GIB, DISK_CAP_GIB = 8, 10
 MISSING_RESOURCE_GIB = 2
 
 
+def published_allocations(record: dict) -> dict[str, int]:
+    """Use the verified sandbox allocations directly, without a second sizing pass."""
+    result = {"daytona_cpu": int(record["req_cpus"])}
+    for column, field, cap in (
+        ("req_memory_mb", "daytona_mem_gb", 16),
+        ("est_disk_mb", "daytona_disk_gb", 50),
+    ):
+        value = record[column]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(f"invalid published allocation: {column}")
+        value = math.ceil(value / 1024)
+        if value > cap:
+            raise ValueError(f"published allocation exceeds platform cap: {column}")
+        result[field] = value
+    return result
+
+
 def measured_gib(value, cap: int) -> int | None:
     if value is None:
         return None

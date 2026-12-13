@@ -1,12 +1,21 @@
 # Reproducing the Qwen3.5-9B ART-RL run
 
-The 9B paper run trained `Qwen/Qwen3.5-9B` for 300+ steps with Terminus-2 on the
-1,247-task seed mix while the asynchronous evolve loop rewrote saturated tasks
+The 9B recipe trains `Qwen/Qwen3.5-9B` with Terminus-2 while the
+asynchronous evolve loop rewrites saturated tasks
 with Claude Code (`opus_short` rewriter with two-level teacher memory, TMEM, and
 blind verifier). The exact recipe is
 [`recipes/qwen35_9b.env`](recipes/qwen35_9b.env), and [`repro_9b.sh`](repro_9b.sh)
 prepares the data, experiment root, and run config before starting through
 [`start.sh`](start.sh).
+
+The default [configuration](../../evolve/seeds.json) pins a screened subset
+of 1,235 tasks. The default build needs no login.
+For this configuration the launcher checks a digest of the training rows
+before starting a new experiment. The comparison excludes row order and the
+two provenance fields `metadata.source` and `metadata.corpus`. It checks the
+retained rows only. It cannot establish the original sampling order or full
+training history. [Preprocessing](../../evolve/PREPROCESSING.md) separately
+verifies the files in each task package.
 
 ## Prerequisites & API Keys
 
@@ -29,12 +38,12 @@ prepares the data, experiment root, and run config before starting through
 
 ```bash
 # 1. Configure sandbox + rewriter API keys
-mkdir -p ~/.config/daytona && printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
 export DAYTONA_API_KEY=...
+mkdir -p ~/.config/daytona && printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
 export ANTHROPIC_API_KEY=...
 export SYNTH_ENV_FILE=$HOME/secrets/openai.env \
-       SYNTH_API_BASE=https://api.openai.com/v1 \
-       SYNTH_MODEL=<your-model>
+       SYNTH_API_BASE="$YOUR_API_BASE" \
+       SYNTH_MODEL="$YOUR_MODEL"
 
 # 2. Dry-run first (checks all prerequisites without writing), then remove --dry-run
 bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
@@ -42,13 +51,19 @@ bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
 ```
 
 `--dry-run` validates every input and prints each step without modifying disk.
-Dropping `--dry-run` prepares the 1,247-task seed mix automatically,
+Dropping `--dry-run` prepares the configured seed mix,
 builds the 89-task Terminal-Bench 2.1 eval JSONL (`python -m tmax.prepare_tb2_1_data`),
 links `codex`, `jq`, and a restricted `claude` wrapper into `<root>-inputs/bin`,
 initializes the experiment root (`tmax/new_root.py`), writes
 `tmax/runbook/profiles/<--profile>.env` and `<root>-inputs/qwen35_9b.run.env`,
 and launches [`start.sh`](start.sh). Pass `--prepare-only` to stop after
-`start.sh --dry-run`, or `--seed-release` / `--tb21` to reuse prepared artifacts.
+`start.sh --dry-run`, or `--prepared-dir` / `--tb21` to reuse prepared inputs.
+Use `--seed-config FILE` for a different snapshot. The reference digest applies
+only to the default configuration. The evaluation check separately
+recognizes the original TB2.1 file and the updated file. The updated file
+keeps the archived Debian security repository in the environments and test
+setup for `qemu-startup` and `qemu-alpine-ssh`. The other 87 rows are
+unchanged. An unknown digest generates a warning.
 
 ## Multi-node launch (Slurm / Monarch TCP)
 

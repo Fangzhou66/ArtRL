@@ -4,9 +4,10 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-import importlib.util
+import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -17,11 +18,7 @@ import pytest
 
 EVOLUTION = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EVOLUTION))
-spec = importlib.util.spec_from_file_location(
-    "data_release", EVOLUTION / "data_release.py"
-)
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
+import preprocessing
 
 
 def fixture(tmp_path, monkeypatch):
@@ -58,15 +55,18 @@ def fixture(tmp_path, monkeypatch):
         "count": None,
     }
     monkeypatch.setattr(
-        release,
+        preprocessing,
         "fetch_source",
         lambda *_: {
-            "tasks.parquet": {"path": metadata, "sha256": release.digest(metadata)},
-            "tasks.tar": {"path": archive, "sha256": release.digest(archive)},
+            "tasks.parquet": {
+                "path": metadata,
+                "sha256": preprocessing.digest(metadata),
+            },
+            "tasks.tar": {"path": archive, "sha256": preprocessing.digest(archive)},
         },
     )
     monkeypatch.setattr(
-        release.subprocess,
+        preprocessing.subprocess,
         "check_output",
         lambda args, **_: "" if "status" in args else "b" * 40,
     )
@@ -75,10 +75,10 @@ def fixture(tmp_path, monkeypatch):
 
 def test_rebuild_resume_and_tampering(tmp_path, monkeypatch):
     config = fixture(tmp_path, monkeypatch)
-    first = release.build(config, tmp_path / "first")
-    second = release.build(config, tmp_path / "second")
+    first = preprocessing.build(config, tmp_path / "first")
+    second = preprocessing.build(config, tmp_path / "second")
     assert first.name == second.name
-    assert release.build(config, tmp_path / "first") == first
+    assert preprocessing.build(config, tmp_path / "first") == first
     assert (first / "mix.jsonl").read_bytes() == (second / "mix.jsonl").read_bytes()
     rows = {
         row["label"]: row
@@ -91,11 +91,11 @@ def test_rebuild_resume_and_tampering(tmp_path, monkeypatch):
     assert "tmux" in rows["task_a"]["metadata"]["dockerfile"]
     (second / "mix.jsonl").write_text("corrupt\n")
     with pytest.raises(ValueError, match="digest mismatch"):
-        release.verify(second)
+        preprocessing.verify(second)
 
 
 def test_published_allocations_are_not_scaled_again():
-    result = release.resources(
+    result = preprocessing.resources(
         {"adapter": "tmax_reaudit"},
         {"req_cpus": 1, "req_memory_mb": 6144, "est_disk_mb": 8192},
     )
@@ -105,23 +105,23 @@ def test_published_allocations_are_not_scaled_again():
 def test_resource_caps_match_measured_daytona_max():
     # 2026-11-01 probe measured a per-sandbox max of 16 CPU / 16 GB RAM / 50 GB disk.
     # The disk-starved tasks are raised to 20 GB, which must now pass (was capped at 10).
-    assert release.resources(
+    assert preprocessing.resources(
         {"adapter": "tmax_reaudit"},
         {"req_cpus": 1, "req_memory_mb": 4096, "est_disk_mb": 20480},
     ) == {"daytona_cpu": 1, "daytona_mem_gb": 4, "daytona_disk_gb": 20}
     # 16 GB RAM and 50 GB disk sit exactly at the new caps and pass.
-    assert release.resources(
+    assert preprocessing.resources(
         {"adapter": "tmax_reaudit"},
         {"req_cpus": 2, "req_memory_mb": 16384, "est_disk_mb": 51200},
     ) == {"daytona_cpu": 2, "daytona_mem_gb": 16, "daytona_disk_gb": 50}
     # Above the measured max still raises.
     with pytest.raises(ValueError, match="exceeds platform cap"):
-        release.resources(
+        preprocessing.resources(
             {"adapter": "tmax_reaudit"},
             {"req_cpus": 1, "req_memory_mb": 4096, "est_disk_mb": 52224},  # 51 GB disk
         )
     with pytest.raises(ValueError, match="exceeds platform cap"):
-        release.resources(
+        preprocessing.resources(
             {"adapter": "tmax_reaudit"},
             {"req_cpus": 1, "req_memory_mb": 17408, "est_disk_mb": 10240},  # 17 GB RAM
         )
@@ -131,21 +131,21 @@ def test_configuration_rejects_floating_revision(tmp_path, monkeypatch):
     config = fixture(tmp_path, monkeypatch)
     config["sources"][0]["revision"] = "main"
     with pytest.raises(ValueError, match="full commit SHA"):
-        release.check_config(config)
+        preprocessing.check_config(config)
 
 
 def test_source_collision_is_not_silently_deduplicated(tmp_path, monkeypatch):
     config = fixture(tmp_path, monkeypatch)
     config["sources"].append({**config["sources"][0], "name": "other"})
     with pytest.raises(ValueError, match="collision"):
-        release.build(config, tmp_path / "output")
+        preprocessing.build(config, tmp_path / "output")
 
 
 def test_selection_is_exact_and_reproducible(tmp_path, monkeypatch):
     config = fixture(tmp_path, monkeypatch)
     config["sources"][0]["count"] = 1
-    first = release.build(config, tmp_path / "first")
-    second = release.build(config, tmp_path / "second")
+    first = preprocessing.build(config, tmp_path / "first")
+    second = preprocessing.build(config, tmp_path / "second")
     assert first.name == second.name
     rows = [json.loads(line) for line in (first / "mix.jsonl").read_text().splitlines()]
     assert len(rows) == 1
@@ -160,7 +160,7 @@ def test_archive_cannot_escape_destination(tmp_path):
         member.size = 1
         bundle.addfile(member, io.BytesIO(b"x"))
     with pytest.raises(ValueError, match="unsafe archive"):
-        release.extract(archive, tmp_path / "unpacked")
+        preprocessing.extract(archive, tmp_path / "unpacked")
     assert not (tmp_path / "outside").exists()
 
 
@@ -169,7 +169,7 @@ def test_offline_cache_and_validated_grader_budget_survive_preparation(
 ):
     config = fixture(tmp_path, monkeypatch)
     source = config["sources"][0]
-    files = release.fetch_source(source, None, None)
+    files = preprocessing.fetch_source(source, None, None)
     metadata = files["tasks.parquet"]["path"]
     table = pq.read_table(metadata)
     table = table.rename_columns(
@@ -179,7 +179,7 @@ def test_offline_cache_and_validated_grader_budget_survive_preparation(
     table = table.append_column("prefetched_cache_required", pa.array([True, False]))
     table = table.append_column("validated_test_timeout_s", pa.array([2700, 600]))
     pq.write_table(table, metadata)
-    files["tasks.parquet"]["sha256"] = release.digest(metadata)
+    files["tasks.parquet"]["sha256"] = preprocessing.digest(metadata)
     cache = tmp_path / "cache.tar.gz"
     cache.write_bytes(b"offline-cache-fixture")
     manifest = tmp_path / "cache_manifest.jsonl"
@@ -188,18 +188,21 @@ def test_offline_cache_and_validated_grader_budget_survive_preparation(
             {
                 "image": "image_a",
                 "file": "caches/cache.tar.gz",
-                "sha256": release.digest(cache),
+                "sha256": preprocessing.digest(cache),
             }
         )
         + "\n"
     )
     files["metadata/cache_manifest.jsonl"] = {
         "path": manifest,
-        "sha256": release.digest(manifest),
+        "sha256": preprocessing.digest(manifest),
     }
-    files["caches/cache.tar.gz"] = {"path": cache, "sha256": release.digest(cache)}
-    monkeypatch.setattr(release, "fetch_source", lambda *_: files)
-    output = release.build(config, tmp_path / "out")
+    files["caches/cache.tar.gz"] = {
+        "path": cache,
+        "sha256": preprocessing.digest(cache),
+    }
+    monkeypatch.setattr(preprocessing, "fetch_source", lambda *_: files)
+    output = preprocessing.build(config, tmp_path / "out")
     row = next(
         row
         for row in map(json.loads, (output / "mix.jsonl").read_text().splitlines())
@@ -210,13 +213,13 @@ def test_offline_cache_and_validated_grader_budget_survive_preparation(
         f"/resolve/{source['revision']}/caches/cache.tar.gz"
         in row["metadata"]["dockerfile"]
     )
-    assert release.digest(cache) in row["metadata"]["dockerfile"]
+    assert preprocessing.digest(cache) in row["metadata"]["dockerfile"]
     assert "build_context" not in row["metadata"]
     assert (
         "sha256sum -c -"
         in (output / "sources/swe/tasks/task_a/environment/Dockerfile").read_text()
     )
-    assert release.build(config, tmp_path / "out") == output
+    assert preprocessing.build(config, tmp_path / "out") == output
 
 
 def action_fixture(tmp_path, monkeypatch, skip_unsolved):
@@ -271,20 +274,23 @@ def action_fixture(tmp_path, monkeypatch, skip_unsolved):
         metadata,
     )
     monkeypatch.setattr(
-        release,
+        preprocessing,
         "fetch_source",
         lambda *_: {
-            "split.parquet": {"path": metadata, "sha256": release.digest(metadata)},
-            "tasks.tar": {"path": archive, "sha256": release.digest(archive)},
+            "split.parquet": {
+                "path": metadata,
+                "sha256": preprocessing.digest(metadata),
+            },
+            "tasks.tar": {"path": archive, "sha256": preprocessing.digest(archive)},
         },
     )
     monkeypatch.setattr(
-        release.subprocess,
+        preprocessing.subprocess,
         "check_output",
         lambda args, **_: "" if "status" in args else "b" * 40,
     )
     source = {
-        "name": "agentpick",
+        "name": "seed_corpus",
         "repo": "example/tasks",
         "revision": "a" * 40,
         "adapter": "tmax_reaudit",
@@ -298,36 +304,68 @@ def action_fixture(tmp_path, monkeypatch, skip_unsolved):
 
 def test_column_solution_reaches_the_package(tmp_path, monkeypatch):
     config, actions = action_fixture(tmp_path, monkeypatch, skip_unsolved=True)
-    output = release.build(config, tmp_path / "out")
+    output = preprocessing.build(config, tmp_path / "out")
     labels = [
         json.loads(line)["label"]
         for line in (output / "mix.jsonl").read_text().splitlines()
     ]
     assert labels == ["task_a"]
-    tasks = output / "sources/agentpick/tasks"
+    tasks = output / "sources/seed_corpus/tasks"
     assert (tasks / "task_a/solution/gpt6_actions.json").read_text() == actions
     assert not (tasks / "task_b").exists()
 
 
 def test_unsolved_rows_stay_without_the_switch(tmp_path, monkeypatch):
     config, _ = action_fixture(tmp_path, monkeypatch, skip_unsolved=False)
-    output = release.build(config, tmp_path / "out")
+    output = preprocessing.build(config, tmp_path / "out")
     assert len((output / "mix.jsonl").read_text().splitlines()) == 2
-    assert not (output / "sources/agentpick/tasks/task_b/solution").exists()
+    assert not (output / "sources/seed_corpus/tasks/task_b/solution").exists()
+
+
+def test_package_checks_precede_solution_materialization_and_survive_resume(
+    tmp_path, monkeypatch
+):
+    config, _ = action_fixture(tmp_path, monkeypatch, skip_unsolved=False)
+    split = tmp_path / "split.parquet"
+    with tarfile.open(tmp_path / "tasks.tar") as archive:
+        contents = {
+            member.name.removeprefix("tasks/task_a/"): archive.extractfile(
+                member
+            ).read()
+            for member in archive
+            if member.name.startswith("tasks/task_a/")
+        }
+    expected = hashlib.sha256(
+        b"".join(
+            name.encode() + b"\0" + contents[name] + b"\0" for name in sorted(contents)
+        )
+    ).hexdigest()
+    table = pq.read_table(split)
+    pq.write_table(
+        table.append_column("task_content_sha256", [[expected, expected]]), split
+    )
+    out = tmp_path / "out"
+    first = preprocessing.build(config, out)
+    assert preprocessing.build(config, out) == first
+    pq.write_table(
+        table.append_column("task_content_sha256", [[expected, "0" * 64]]), split
+    )
+    with pytest.raises(ValueError, match="task_content_sha256.*task_b"):
+        preprocessing.build(config, out)
 
 
 def test_safeguard_blocked_reaches_the_row_only_when_true(tmp_path, monkeypatch):
     config = fixture(tmp_path, monkeypatch)
     source = config["sources"][0]
-    files = release.fetch_source(source, None, None)
+    files = preprocessing.fetch_source(source, None, None)
     metadata = files["tasks.parquet"]["path"]
     table = pq.read_table(metadata).append_column(
         "safeguard_blocked", pa.array([True, False])
     )
     pq.write_table(table, metadata)
-    files["tasks.parquet"]["sha256"] = release.digest(metadata)
-    monkeypatch.setattr(release, "fetch_source", lambda *_: files)
-    output = release.build(config, tmp_path / "out")
+    files["tasks.parquet"]["sha256"] = preprocessing.digest(metadata)
+    monkeypatch.setattr(preprocessing, "fetch_source", lambda *_: files)
+    output = preprocessing.build(config, tmp_path / "out")
     rows = {
         row["label"]: row["metadata"]
         for row in map(json.loads, (output / "mix.jsonl").read_text().splitlines())
@@ -335,3 +373,65 @@ def test_safeguard_blocked_reaches_the_row_only_when_true(tmp_path, monkeypatch)
     assert rows["task_a"]["safeguard_blocked"] is True
     # Missing means false, so a false row is byte-identical to a split without the column.
     assert "safeguard_blocked" not in rows["task_b"]
+
+
+def test_default_config_uses_one_pinned_pair():
+    cfg_path = EVOLUTION / "seeds.json"
+    raw = cfg_path.read_text()
+    cfg = json.loads(raw)
+    preprocessing.check_config(cfg)
+    assert len(cfg["sources"]) == 1
+    src = cfg["sources"][0]
+    assert src["name"] == "calibforge-partial"
+    assert src["repo"] == "ArtRL/calibforge-partial"
+    assert src["metadata"] == "data/tasks.parquet"
+    assert src["archives"] == ["data/tasks.tar"]
+    assert not src.get("skip_unpackable")
+
+
+def test_default_seed_refuses_incomplete_snapshot_without_external_download(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    source = json.loads((EVOLUTION / "seeds.json").read_text())["sources"][0]
+    calls = []
+
+    def dataset_info(repo, *, revision, files_metadata):
+        calls.append((repo, revision))
+        return SimpleNamespace(
+            sha=revision, siblings=[SimpleNamespace(rfilename="data/tasks.parquet")]
+        )
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("incomplete seed snapshots must fail before downloading files")
+
+    hub = SimpleNamespace(
+        HfApi=lambda **kwargs: SimpleNamespace(dataset_info=dataset_info),
+        hf_hub_download=unexpected_download,
+        snapshot_download=unexpected_download,
+    )
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    with pytest.raises(ValueError, match=r"lacks required files.*data/tasks\.tar"):
+        preprocessing.fetch_source(source, None, False)
+    assert calls == [("ArtRL/calibforge-partial", source["revision"])]
+
+
+def test_prepared_mix_initializes_root(tmp_path, monkeypatch):
+    cfg = fixture(tmp_path, monkeypatch)
+    prepared = preprocessing.build(cfg, tmp_path / "out")
+    assert prepared.parent.name == "mixes"
+    root = tmp_path / "experiment"
+    subprocess.run(
+        [
+            sys.executable,
+            str(EVOLUTION.parent / "tmax/new_root.py"),
+            "--base",
+            str(root),
+            "--prepared-dir",
+            str(prepared),
+        ],
+        check=True,
+    )
+    assert (root / "data/mix/live.jsonl").is_file()
+    assert (root / "data/sources/swe").resolve() == prepared / "sources/swe"

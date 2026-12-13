@@ -15,7 +15,7 @@ clean evidence for this claim or confounds the comparison.
 
 - **Immutable seed data:** Evolve outputs never modify the seed dataset.
 - **Controlled static-vs-evolve pairs:** A static-vs-evolve pair differs only in
-  whether the rewrite loop is enabled. Container image, training recipe, data
-  release, and evaluation set (TB2.1, 89 tasks x k=5) are identical.
+  whether the rewrite loop is enabled. Container image, training recipe, seed
+  mix, and evaluation set (TB2.1, 89 tasks x k=5) are identical.
 - **Empirically gated prompts:** A rewriter prompt change enters training only
   after beating the mainline prompt in controlled evaluation.

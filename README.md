@@ -154,7 +154,7 @@ Paper: [ART-RL: Adaptively Rewriting Tasks Online for Agentic RL](https://yichua
    art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
    TRL_VENV=$PWD/tmax/runbook/.venv art-rl eval --out /abs/evals/step-100 --data /abs/tb2_1_eval.jsonl --model /abs/Qwen3.5-9B
    ```
-3. **Train with task evolution on** (install the CUDA 13.0 env via `uv sync --project tmax/runbook`). The launch scripts prepare the seed tasks and the experiment root, start the evolve loop, and start training together:
+3. **Train with task evolution on** (install the CUDA 13.0 env via `uv sync --project tmax/runbook`). The default [seed configuration](evolve/PREPROCESSING.md) uses a pinned Hugging Face snapshot. You can also supply your own `--seed-config FILE` or reuse a verified mix with `--prepared-dir DIR`.
    ```bash
    bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
        --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run   # then drop --dry-run

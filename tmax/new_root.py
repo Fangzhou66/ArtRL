@@ -144,9 +144,9 @@ def main() -> None:
     ap.add_argument("--base", required=True, type=Path, help="the new root (TRL_BASE)")
     ap.add_argument("--mix", type=Path, help="seed mix jsonl; becomes v0001")
     ap.add_argument(
-        "--data-release",
+        "--prepared-dir",
         type=Path,
-        help="verified data_release.py output; supplies mix and sources",
+        help="verified preprocessing.py output; supplies mix and sources",
     )
     ap.add_argument(
         "--fork-from",
@@ -165,17 +165,17 @@ def main() -> None:
     ap.add_argument("--purpose", default="")
     ap.add_argument("--profile")
     a = ap.parse_args()
-    if a.data_release:
+    if a.prepared_dir:
         if a.mix or a.sources or a.fork_from:
             ap.error(
-                "--data-release cannot be combined with --mix, --sources or --fork-from"
+                "--prepared-dir cannot be combined with --mix, --sources or --fork-from"
             )
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evolve"))
-        import data_release
+        import preprocessing
 
-        data_release.verify(a.data_release)
-        a.mix = a.data_release / "mix.jsonl"
-        a.sources = sorted((a.data_release / "sources").iterdir())
+        preprocessing.verify(a.prepared_dir)
+        a.mix = a.prepared_dir / "mix.jsonl"
+        a.sources = sorted((a.prepared_dir / "sources").iterdir())
     root = create(
         a.base,
         mix=a.mix,

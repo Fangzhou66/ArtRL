@@ -11,38 +11,34 @@ What happens to one task between signal and fold is in
 [`EVOLVE_LOOP.md`](EVOLVE_LOOP.md); the on-disk contract is
 [`LAYOUT.md`](LAYOUT.md).
 
-## 1. Data: building a prepared release
+## 1. Prepare the seed mix
 
-Seed a new root from a prepared release built with `evolve/data_release.py`. It
+Use [preprocessing](../evolve/PREPROCESSING.md) to build the seed mix. It
 carries the mix rows and the source package of every task, and the loop needs
 both: a task's first rewrite starts from `data/sources/<corpus>/tasks/<task>/`,
 and a mix copied in without its sources stops every rewrite at `NoSeed`.
 
 ```bash
-python evolve/data_release.py build \
-    --config evolve/data_cf1247.json \
+python evolve/preprocessing.py build \
+    --config evolve/seeds.json \
     --out ./data/prepared
-# Prints ./data/prepared/releases/<release-sha256>
+# Prints ./data/prepared/mixes/<sha256>
 python tmax/new_root.py \
-    --base <root> --data-release ./data/prepared/releases/<release-sha256> \
+    --base <root> --prepared-dir ./data/prepared/mixes/<sha256> \
     --bin <dir holding codex and jq> --purpose "<one line>"
 ```
 
-`evolve/data_cf1247.json` builds the consolidated 1,247-task seed release from
-`StarTrail-org/data-rl` (also used by `repro_9b.sh`). To train on a custom seed
+`evolve/seeds.json` pins the snapshot used by `repro_9b.sh`. To train on a custom seed
 mix or subset, filter `mix.jsonl` and link every source; the loop looks a task
 up in whichever source holds it:
 
 ```bash
 python tmax/new_root.py \
-    --base <root> --mix ./my_subset.jsonl --sources ./data/prepared/releases/<release-sha256>/sources/* \
+    --base <root> --mix ./my_subset.jsonl --sources ./data/prepared/mixes/<sha256>/sources/* \
     --bin <dir holding codex and jq> --purpose "<one line>"
 ```
 
-Keep the prepared release directory where it is: the root links its source
-directories rather than copying them. See "Short path" in
-[`README_SEED_DATA.md`](README_SEED_DATA.md) section 4 for fetching a pre-built
-release directly.
+Keep the prepared directory in place. The experiment root links its sources.
 
 TMax and CalibForge packages carry `solution/gpt6_actions.json` instead of
 `solution/solve.sh`. Evolution reads and edits that action list, and both
