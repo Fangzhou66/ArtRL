@@ -214,3 +214,48 @@ def test_run_sh_dry_run(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert "DRY: would prepare" in proc.stdout
+
+
+def test_tinker_episode_adapter_records_real_spend_meter(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from backbone.tinker import generate as gen_mod
+
+    from examples.swe_tinker_free.model import TinkerEpisodeAdapter
+
+    class FakeChat:
+        def render_payload(self, _system: str, _messages: list[dict]):
+            return [10, 11, 12], object()
+
+        def stop(self) -> list[int]:
+            return [2]
+
+        @staticmethod
+        def parse(_parser, _tokens: list[int]):
+            return "```bash\nls\n```", 4, None
+
+    class FakeClient:
+        async def sample(self, **_kwargs):
+            return SimpleNamespace(
+                sequences=[
+                    SimpleNamespace(
+                        tokens=[20, 21],
+                        logprobs=[-0.1, -0.2],
+                        stop_reason="stop",
+                    )
+                ]
+            )
+
+    meter = gen_mod.SpendMeter(
+        gen_mod.Prices(0.0, 0.0, 0.0, 0.0, source="free"),
+        0.0,
+        tmp_path / "missing_dir" / "spend.jsonl",
+    )
+    adapter = TinkerEpisodeAdapter(FakeClient(), FakeChat(), meter=meter)
+    out = asyncio.run(
+        adapter.complete(
+            "s0", {"system": "sys", "messages": [{"role": "user", "content": "hi"}]}
+        )
+    )
+    assert out is not None and out["usage"] == {"input_tokens": 3, "output_tokens": 2}
+    assert meter.tokens["prefill"] == 3 and meter.tokens["sample"] == 2

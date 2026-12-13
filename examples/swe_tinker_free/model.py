@@ -156,7 +156,7 @@ class TinkerEpisodeAdapter:
         tokens = list(seq.tokens)
         logprobs = [float(x) for x in (seq.logprobs or [0.0] * len(tokens))]
         if self.meter is not None:
-            self.meter.record_sample(len(prompt_ids), len(tokens))
+            self.meter.reserve(prefill=len(prompt_ids), sample=len(tokens))
         text, thinking_chars, parse_err = self.chat.parse(parser, tokens)
         stop_reason = "length" if str(seq.stop_reason) == "length" else "end_turn"
         self.traces.append(

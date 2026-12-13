@@ -369,6 +369,7 @@ async def run_training(args: argparse.Namespace) -> None:
 
     svc = tinker.ServiceClient(user_metadata={"run": pool.run.name})
     rest = svc.create_rest_client()
+    pool.run.trainer.mkdir(parents=True, exist_ok=True)
     state_file = pool.run.trainer / "state.json"
     state = (
         json.loads(state_file.read_text())

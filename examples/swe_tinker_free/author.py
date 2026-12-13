@@ -29,18 +29,29 @@ from evolve.rewrite_pipeline import (
 )
 
 SWE_PROMPT_OVERRIDE = """\
-You refine real-world repository software engineering tasks ({task_id}, r{rev}) so an
-RL-trained coding agent keeps getting informative mixed rollouts ({solved}/{total} solved).
+# Retune one task
 
-Direction: **{direction}**
-- If "easier" (0/k solved): diagnose from the traces where the agent stalled (wrong module,
-  failing test command, missing reproduction recipe, or unstated repo invariant) and add
-  concise, non-spoiler scoping notes or verification hints to the prompt.
-- If "harder" (k/k solved): identify what made the current formulation trivial or shortcuttable
-  and tighten the task specification (additional edge-case requirement, regression constraint, or
-  stricter interface requirement matching the repository's codebase).
+The student model ran {task_id} (r{rev}) {total} times and solved {solved}/{total}.
+Direction requested: **{direction}**. Rewrite the task prompt so the next {total}
+attempts land strictly between 0 and {total}. Keep all repository facts accurate
+and keep the fixed verifier valid.
 
-Preserve repository facts strictly; never reveal hidden test assertions verbatim.
+## If easier (0/{total} solved)
+1. Name the ONE decision or bug fix the task is actually about, in one sentence.
+2. Find the stage in the traces where attempts burned their turns or context.
+3. Cut wasted exploration at that stage: pinpoint the exact file/module boundary,
+   reproduction command, or state invariant the attempts missed. A generic pointer
+   or vague encouragement is not enough on its own.
+4. Do not hand over the patch, expected test code, or decisive diff itself.
+5. Rewrite the prompt cleanly so every sentence is true of the repository task.
+
+## If harder ({total}/{total} solved)
+1. Tighten ONE real decision in the core workflow (from actual repository behaviour,
+   edge cases, or interface invariants already enforced by the task) rather than
+   adding artificial wording.
+2. Make failure surface clearly through existing commands or errors; no hidden traps
+   and no contradiction with the repository's tests.
+3. Strip non-essential hand-holding hints while keeping all factual constraints intact.
 
 Current problem prompt:
 {prompt}
