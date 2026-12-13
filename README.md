@@ -113,6 +113,25 @@ bash examples/math_tinker_free/run.sh --steps 50
 
 Print accuracy, mixed-group counts, and rewrite stats anytime with `python -m examples.math_tinker_free.report exp/math-artrl`. For offline `--dry-run` checks, the Fixed-task RL comparison (`run_comparison.sh`), and full results, see [`examples/math_tinker_free/README.md`](examples/math_tinker_free/README.md). For terminal-agent Tinker LoRA RL and Hugging Face export, see [`backbone/tinker/README.md`](backbone/tinker/README.md).
 
+### 3. Run the Countdown demo: ART-RL vs Fixed-task RL in one command
+
+One command trains Qwen3-0.6B twice on the same random Countdown tasks for 80 steps: once on
+the fixed pool, and once with Codex rewriting the tasks online (about 20 minutes on two GPUs). Pass@1 on held-out problems, step 0 → step 80:
+
+| Held-out set | Fixed-task RL | ART-RL |
+| --- | ---: | ---: |
+| 4 numbers | 8.0% → 41.4% | 8.0% → **62.1%** |
+| 5 numbers | 1.2% → 14.3% | 1.2% → **27.5%** |
+| 6 numbers | 0.0% → 7.2% | 0.0% → **16.4%** |
+
+```bash
+CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
+  backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
+```
+
+Setup, per-seed results and the curriculum the author wrote are in the
+[Countdown README](backbone/torchtitan/rl/examples/countdown/README.md).
+
 ## Reproduce Our Paper
 
 Paper: [ART-RL: Adaptively Rewriting Tasks Online for Agentic RL](https://yichuan-w.github.io/asset/data_rl_paper.pdf)
