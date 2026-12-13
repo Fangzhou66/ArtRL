@@ -94,9 +94,8 @@ set -a; . profiles/$TRL_PROFILE.env; set +a                   # for the steps be
 export TRL_MODEL=/path/to/Qwen3.5-9B
 export TRL_VENV=/path/to/titan-rl                             # virtualenv
 
-# 1. Code, at the exact commit that ran.
-git clone <this repository's URL> "$TRL_TT"
-git -C "$TRL_TT" checkout f7747008d6c63911e40bc5d2b403b6e6246fc47c
+# 1. Check out the repository and use its matching configuration and scripts.
+git clone https://github.com/facebookresearch/ArtRL.git "$TRL_TT"
 
 # 2. Environment. torchtitan is NOT installed -- it goes on PYTHONPATH.
 uv venv --python 3.12 "$TRL_VENV"
@@ -105,19 +104,13 @@ uv pip install --python "$TRL_VENV/bin/python" \
     --index-strategy unsafe-best-match \
     --extra-index-url https://download.pytorch.org/whl/nightly/cu130
 
-# 3. Model and data. The data is the prepared seed release (EVOLVE_QUICKSTART.md
-#    section 1 builds subsets; section 4 below builds a mix of your own). The root
-#    is created from its mix, which becomes data/mix/history/v0001--<stamp>.jsonl
-#    with live.jsonl a hardlink to it. The root links the release's sources: keep
-#    the release.
+# 3. Prepare the model and seed mix from the pinned snapshot.
+# Keep the prepared directory in place because the experiment links its sources.
 hf download Qwen/Qwen3.5-9B --local-dir "$TRL_MODEL"
-"$TRL_VENV/bin/python" "$TRL_TT/evolve/preprocessing.py" fetch \
-    --repo <owner/dataset> \
-    --revision <full-hf-commit-sha> \
-    --release-sha256 <release-sha256> \
-    --out "$TRL_BASE.release"
+PREPARED_DIR=$("$TRL_VENV/bin/python" "$TRL_TT/evolve/preprocessing.py" build \
+    --config "$TRL_TT/evolve/seeds.json" --out "$TRL_BASE.prepared" | tail -1 | tr -d '"')
 "$TRL_VENV/bin/python" "$TRL_TT/tmax/new_root.py" \
-    --base "$TRL_BASE" --data-release "$TRL_BASE.release" \
+    --base "$TRL_BASE" --prepared-dir "$PREPARED_DIR" \
     --bin /path/to/bin --purpose "..."          # bin holds codex and jq
 
 # 4. Credentials, then launch.

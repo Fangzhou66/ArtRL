@@ -47,7 +47,7 @@ TMAX_TO_EVOLVE = {
     ): "digest:tmax/prepare_rts_data.py",
     ("tmax/new_root.py", "evolve.pack_to_dataset"): "digest:evolve/pack_to_dataset.py",
     ("tmax/new_root.py", "evolve.preprocessing"): (
-        "new_root.py drives evolve's preprocessing packaging, beside pack_to_dataset"
+        "new_root.py verifies the prepared mix before linking its sources"
     ),
 }
 TMAX_TO_BACKBONE = {

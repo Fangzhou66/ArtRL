@@ -5,7 +5,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-# Reproduce the 9B ART-RL run paper Qwen3.5-9B on one GPU host: prepare the 1,235-task
+# Reproduce the 9B ART-RL run paper Qwen3.5-9B on one GPU host: prepare the configured
 # seed set and the TB2.1 eval set, create an experiment root, write a profile and a run
 # config over recipes/qwen35_9b.env, and start training + the evolve loop (start.sh).
 #
@@ -21,7 +21,7 @@
 #                     unit and reads it from there; an export alone does not reach it)
 #   ANTHROPIC_API_KEY the rewriter's Claude Code; ANTHROPIC_BASE_URL optional
 #   SYNTH_ENV_FILE    a file with OPENAI_API_KEY=... for the OpenAI-compatible endpoint
-#   SYNTH_API_BASE    that endpoint, e.g. https://api.openai.com/v1 (/chat/completions
+#   SYNTH_API_BASE    your compatible endpoint (/chat/completions
 #                     and /responses)
 #   SYNTH_MODEL       its model (OpenAI-compatible deployment)
 # Tools, from PATH or CODEX_BIN / JQ_BIN / CLAUDE_BIN: codex, jq, claude.
@@ -30,16 +30,15 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CHECKOUT=$(cd "$HERE/../.." && pwd)
 RECIPE=$HERE/recipes/qwen35_9b.env
-RELEASE_CONFIG=$CHECKOUT/evolve/seeds.json
-# sha256 of the files the 9B paper run read: the release's mix.jsonl (release 81c884bd, built by
-# an older checkout) and its TB2.1 eval JSONL (TB2.1 with environment patches, 2026-10-26).
-PAPER_9B_MIX_SHA=5b5d3e59bd001b0085c42cd015626a4ecc542042cd45562e09e92b0c798cae45
-# training_content_sha256 of the paper rows selected by the 1,235 public IDs.
+CONFIG_PATH=$CHECKOUT/evolve/seeds.json
+# Compare training fields independently of packaging provenance and row order.
 SCREENED_CONTENT_SHA=c62d9592fdbaa3103e3ba6a7d240491965c5f4dfdb79a39abbf67acdc5e420c3
+# The current builder keeps the archived Debian security suite on two QEMU images.
+PATCHED_TB21_SHA=68ae6da035a16109cd80ab01d5d1dc38e11ecf177b3d286e4398e39a588d6505
 PAPER_9B_TB21_SHA=40c72c14efc9043326de3ab26c23723fe44463e9378ccfd7fb8b3fcde0a693f1
 
 usage() {
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '8,27p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'EOF'
 
 Options:
@@ -47,10 +46,10 @@ Options:
   --venv DIR          training virtualenv (tmax/runbook/RUNBOOK.md builds it)
   --model DIR         Qwen3.5-9B HF directory (hf download Qwen/Qwen3.5-9B)
   --ckpt-root DIR     host-local checkpoint root (~102 GB per checkpoint)
-  --work DIR          where the release, TB2.1 JSONL, bin/ and run config go
+  --work DIR          where the mix, TB2.1 JSONL, bin/ and run config go
                       (default: <root>-inputs)
-  --seed-release DIR  an already built seed release (mix.jsonl + sources/)
-  --seed-config FILE  seed task config JSON (default: evolve/seeds.json)
+  --prepared-dir DIR  a prepared seed mix (mix.jsonl + sources/)
+  --seed-config FILE  seed data config JSON (default: evolve/seeds.json)
   --tb21 FILE         an already prepared TB2.1 eval JSONL
   --gpus LIST         GPUs for the run, e.g. 0,1,2,3,4,5,6,7 (default: all visible)
   --trainer-gpus N    trainer FSDP width (default 4 with 8+ GPUs, else 2); one GPU
@@ -60,7 +59,7 @@ Options:
 EOF
 }
 
-ROOT="" VENV="" MODEL="" CKPT_ROOT="" WORK="" SEED_RELEASE="" SEED_CONFIG="" TB21="" GPUS="" TRAINER_GPUS=""
+ROOT="" VENV="" MODEL="" CKPT_ROOT="" WORK="" PREPARED_DIR="" SEED_CONFIG="" TB21="" GPUS="" TRAINER_GPUS=""
 PROFILE_NAME=qwen35-9b-local MODE=run
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -69,7 +68,7 @@ while [ $# -gt 0 ]; do
         --model) MODEL=$2; shift 2 ;;
         --ckpt-root) CKPT_ROOT=$2; shift 2 ;;
         --work) WORK=$2; shift 2 ;;
-        --seed-release) SEED_RELEASE=$2; shift 2 ;;
+        --prepared-dir) PREPARED_DIR=$2; shift 2 ;;
         --seed-config) SEED_CONFIG=$2; shift 2 ;;
         --tb21) TB21=$2; shift 2 ;;
         --gpus) GPUS=$2; shift 2 ;;
@@ -101,8 +100,8 @@ done
 [ -n "$MODEL" ] && MODEL=$(abspath "$MODEL")
 [ -n "$CKPT_ROOT" ] && CKPT_ROOT=$(abspath "$CKPT_ROOT")
 WORK=$(abspath "${WORK:-${ROOT:-/nonexistent}-inputs}")
-[ -n "$SEED_RELEASE" ] && SEED_RELEASE=$(abspath "$SEED_RELEASE")
-[ -n "$SEED_CONFIG" ] && RELEASE_CONFIG=$(abspath "$SEED_CONFIG")
+[ -n "$PREPARED_DIR" ] && PREPARED_DIR=$(abspath "$PREPARED_DIR")
+[ -n "$SEED_CONFIG" ] && CONFIG_PATH=$(abspath "$SEED_CONFIG")
 [ -n "$TB21" ] && TB21=$(abspath "$TB21")
 case "$PROFILE_NAME" in
     ''|*/*|*.env|example*) problem "--profile must be a plain new name (not example*)" ;;
@@ -118,18 +117,19 @@ fi
 [ -n "$CKPT_ROOT" ] && ok "checkpoints under $CKPT_ROOT/<run name>"
 ok "work dir $WORK"
 [ -f "$RECIPE" ] || problem "recipe $RECIPE"
-if [ -z "$SEED_RELEASE" ]; then
-    check "seed config $RELEASE_CONFIG" "seed config $RELEASE_CONFIG" test -s "$RELEASE_CONFIG"
-    if [ -s "$RELEASE_CONFIG" ] && grep -q 'SET_40_CHAR_COMMIT_SHA' "$RELEASE_CONFIG"; then
-        problem "$RELEASE_CONFIG revision is not pinned yet (set the 40-char commit SHA for ArtRL/calibforge-partial, or pass --seed-release DIR / --seed-config FILE)"
-    fi
+if [ -n "$PREPARED_DIR" ] && [ -n "$SEED_CONFIG" ]; then
+    echo "--prepared-dir and --seed-config are mutually exclusive" >&2
+    exit 2
 fi
-if [ -z "$SEED_RELEASE" ] && [ -n "$(git -C "$CHECKOUT" status --porcelain --untracked-files=no)" ]; then
-    problem "a clean checkout (preprocessing.py builds the prepared mix only from one), or --seed-release"
+if [ -z "$PREPARED_DIR" ]; then
+    check "seed config $CONFIG_PATH" "seed config $CONFIG_PATH" test -s "$CONFIG_PATH"
 fi
-if [ -n "$SEED_RELEASE" ]; then
-    check "seed release $SEED_RELEASE" "--seed-release $SEED_RELEASE has no mix.jsonl and sources/" \
-        test -s "$SEED_RELEASE/mix.jsonl" -a -d "$SEED_RELEASE/sources"
+if [ -z "$PREPARED_DIR" ] && [ -n "$(git -C "$CHECKOUT" status --porcelain --untracked-files=no)" ]; then
+    problem "a clean checkout (preprocessing.py builds the seed mix only from one), or --prepared-dir"
+fi
+if [ -n "$PREPARED_DIR" ]; then
+    check "prepared mix $PREPARED_DIR" "--prepared-dir needs manifest.json, mix.jsonl and sources/" \
+        test -s "$PREPARED_DIR/manifest.json" -a -s "$PREPARED_DIR/mix.jsonl" -a -d "$PREPARED_DIR/sources"
 fi
 if [ -n "$TB21" ]; then
     check "TB2.1 $TB21" "--tb21 $TB21" test -s "$TB21"
@@ -151,7 +151,7 @@ else
     problem "SYNTH_ENV_FILE naming a file with a line OPENAI_API_KEY=..."
 fi
 check "SYNTH_API_BASE=${SYNTH_API_BASE:-}" \
-    "SYNTH_API_BASE (OpenAI-compatible base URL, e.g. https://api.openai.com/v1)" test -n "${SYNTH_API_BASE:-}"
+    "SYNTH_API_BASE (your compatible base URL)" test -n "${SYNTH_API_BASE:-}"
 check "SYNTH_MODEL=${SYNTH_MODEL:-}" "SYNTH_MODEL" test -n "${SYNTH_MODEL:-}"
 
 echo "== tools"
@@ -214,7 +214,6 @@ fi
 PYENV=(env "PYTHONPATH=$CHECKOUT:$CHECKOUT/backbone/torchtitan/core")
 BIN=$WORK/bin
 RUN_ENV=$WORK/qwen35_9b.run.env
-RELEASE=${SEED_RELEASE:-}
 TB21_OUT=${TB21:-$WORK/tb2_1_eval.jsonl}
 
 run() {  # print, and run unless this is a dry run
@@ -269,48 +268,47 @@ exec $(printf %q "$CLAUDE") "\$@" --bare --tools "Bash,Read,Edit,Write" \\
 EOF
 }
 
-sha_check() {  # file, expected sha, what
+check_tb21() {
     local got
     got=$(sha256sum "$1" | cut -d' ' -f1)
-    if [ "$got" = "$2" ]; then
-        echo "  $3: sha256 matches the file the 9B paper run read"
-    else
-        echo "  $3: sha256 $got differs from the 9B paper run's ${2:0:12}... (see REPRO_9B.md)"
-    fi
+    case "$got" in
+        "$PAPER_9B_TB21_SHA") echo "  TB2.1 matches the original evaluation file" ;;
+        "$PATCHED_TB21_SHA") echo "  TB2.1 matches the updated QEMU environments (see REPRO_9B.md)" ;;
+        *) echo "  WARNING: unrecognized TB2.1 digest $got (see REPRO_9B.md)" >&2 ;;
+    esac
 }
 
-echo "== 1. seed tasks (1,235 tasks)"
-if [ -n "$SEED_RELEASE" ]; then
-    echo "  using --seed-release $SEED_RELEASE"
+echo "== 1. seed tasks"
+BUILD_DEFAULT=0
+if [ -n "$PREPARED_DIR" ]; then
+    echo "  using --prepared-dir $PREPARED_DIR"
 else
-    echo "  preparing seed mix via $RELEASE_CONFIG (pass --seed-release DIR to reuse)"
+    if [ -z "$SEED_CONFIG" ]; then BUILD_DEFAULT=1; fi
+    echo "  preparing seed mix via $CONFIG_PATH (pass --prepared-dir DIR to reuse)"
     if [ "$MODE" = dry ]; then
         run "${PYENV[@]}" "$PY" "$CHECKOUT/evolve/preprocessing.py" build \
-            --config "$RELEASE_CONFIG" --out "$WORK/prepared"
-        RELEASE="$WORK/prepared/releases/<release-sha256>"
+            --config "$CONFIG_PATH" --out "$WORK/prepared"
+        PREPARED_DIR="$WORK/prepared/mixes/<sha256>"
     else
         mkdir -p "$WORK"
-        printf '  $ %s\n' "preprocessing.py build --config $RELEASE_CONFIG --out $WORK/prepared"
-        RELEASE=$("${PYENV[@]}" "$PY" "$CHECKOUT/evolve/preprocessing.py" build \
-            --config "$RELEASE_CONFIG" --out "$WORK/prepared" | tail -1 | tr -d '"')
+        printf '  $ %s\n' "preprocessing.py build --config $CONFIG_PATH --out $WORK/prepared"
+        PREPARED_DIR=$("${PYENV[@]}" "$PY" "$CHECKOUT/evolve/preprocessing.py" build \
+            --config "$CONFIG_PATH" --out "$WORK/prepared" | tail -1 | tr -d '"')
     fi
 fi
 if [ "$MODE" != dry ]; then
-    rows=$(wc -l < "$RELEASE/mix.jsonl")
-    echo "  release $RELEASE: $rows rows"
-    if [ "$rows" -eq 1235 ]; then
+    rows=$(wc -l < "$PREPARED_DIR/mix.jsonl")
+    echo "  prepared mix $PREPARED_DIR: $rows rows"
+    [ "$rows" -gt 0 ] || { echo "empty seed mix" >&2; exit 2; }
+    if [ "$BUILD_DEFAULT" = 1 ]; then
         content_sha=$("${PYENV[@]}" "$PY" -c \
             'import sys; from tmax.reaudit_snapshot import training_content_sha256; print(training_content_sha256(sys.argv[1]))' \
-            "$RELEASE/mix.jsonl")
-        if [ "$content_sha" = "$SCREENED_CONTENT_SHA" ]; then
-            echo "  All 1,235 training rows match the screened reference after excluding source, corpus and order."
-        else
-            echo "  WARNING: seed row content differs from the screened reference ($content_sha, see REPRO_9B.md)" >&2
+            "$PREPARED_DIR/mix.jsonl")
+        if [ "$content_sha" != "$SCREENED_CONTENT_SHA" ]; then
+            echo "Seed content differs from the pinned reference ($content_sha). Check the inputs or use --seed-config for a custom mix." >&2
+            exit 2
         fi
-    elif [ "$rows" -eq 1247 ]; then
-        sha_check "$RELEASE/mix.jsonl" "$PAPER_9B_MIX_SHA" "seed mix"
-    else
-        echo "  No reference digest for a custom $rows-row mix." >&2
+        echo "  training rows match the pinned reference"
     fi
 fi
 
@@ -322,7 +320,7 @@ else
 fi
 if [ "$MODE" != dry ]; then
     [ "$(wc -l < "$TB21_OUT")" -eq 89 ] || { echo "$TB21_OUT does not have 89 rows" >&2; exit 2; }
-    sha_check "$TB21_OUT" "$PAPER_9B_TB21_SHA" "TB2.1"
+    check_tb21 "$TB21_OUT"
 fi
 
 echo "== 3. bin/: codex, jq and the restricted claude wrapper"
@@ -343,8 +341,8 @@ if [ -f "$ROOT/experiment.json" ]; then
     echo "  $ROOT already is an experiment root; reusing it (its live mix is what trains)"
 else
     run "${PYENV[@]}" "$PY" "$CHECKOUT/tmax/new_root.py" --base "$ROOT" \
-        --data-release "$RELEASE" --bin "$BIN" --profile "$PROFILE_NAME" \
-        --purpose "reproduction of paper Qwen3.5-9B (9B, calibforge-partial, Claude TMEM rewriter)"
+        --prepared-dir "$PREPARED_DIR" --bin "$BIN" --profile "$PROFILE_NAME" \
+        --purpose "reproduction of paper Qwen3.5-9B (9B, screened seeds, Claude TMEM rewriter)"
 fi
 
 echo "== 5. profile $PROFILE"

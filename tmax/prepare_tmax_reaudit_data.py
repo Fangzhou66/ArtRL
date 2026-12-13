@@ -8,6 +8,8 @@
 
 Each preparation resolves ``--revision`` (default: main) to a commit once.
 The single-split layout uses ``data/tasks.parquet`` and ``data/tasks.tar``.
+For action records without explicit archive paths, the package prefix is
+``tasks/<task_id>``. Every package must match its recorded content digest.
 The legacy reaudit layout reads three files from a single commit::
 
     splits/reaudit.parquet           task membership, hooks and protected lists
@@ -114,7 +116,7 @@ from tmax.reaudit_snapshot import (
     TASKS_TAR,
     validate_peaks,
 )
-from tmax.resource_sizing import load_allocations
+from tmax.resource_sizing import load_allocations, published_allocations
 
 HF_REVISION = "main"
 MEMBER_ROOT = "tasks"
@@ -185,12 +187,23 @@ def load_split(parquet_path: str) -> list[dict]:
     import pyarrow.parquet as pq
 
     table = pq.read_table(parquet_path)
-    missing = [c for c in _NEEDED_COLUMNS if c not in table.column_names]
+    # The paired snapshot has one archive and fixed tasks/<task_id> paths.
+    # Only infer the pair together. Partial declarations are malformed.
+    implicit = {"member_prefix", "shard"}.isdisjoint(table.column_names) and {
+        "solution",
+        "solution_format",
+    } <= set(table.column_names)
+    required = [
+        c
+        for c in _NEEDED_COLUMNS
+        if not implicit or c not in ("member_prefix", "shard")
+    ]
+    missing = [c for c in required if c not in table.column_names]
     if missing:
         raise RefuseError(f"split {parquet_path} lacks column(s) {missing}")
     if len(table.column_names) != len(set(table.column_names)):
         raise RefuseError("split has duplicate column names")
-    for name in _NEEDED_COLUMNS:
+    for name in required:
         kind = table.schema.field(name).type
         nullable = name in (*_HOOK_COLUMNS, _PROTECTED_COLUMN, _PROTECTED_CMDS_COLUMN)
         if not (
@@ -214,6 +227,12 @@ def load_split(parquet_path: str) -> list[dict]:
         raise RefuseError("split must contain non-empty task IDs")
     if len(set(ids)) != len(ids):
         raise RefuseError("split has duplicate task_id values")
+    if any(t in (".", "..") or "/" in t or "\\" in t for t in ids):
+        raise RefuseError("task IDs must be single path components")
+    if implicit:
+        for row in rows:
+            row["member_prefix"] = f"{MEMBER_ROOT}/{row['task_id']}"
+            row["shard"] = TASKS_TAR
     shards = {r["shard"] for r in rows}
     if shards != {HF_TAR} and shards != {TASKS_TAR}:
         raise RefuseError(
@@ -291,7 +310,7 @@ def _package_members(tar: tarfile.TarFile) -> dict[str, list[tarfile.TarInfo]]:
         parts = m.name.split("/")
         if (
             m.name.startswith("/")
-            or ".." in parts
+            or any(part in {"", ".", ".."} for part in parts)
             or len(parts) < 3
             or parts[0] != MEMBER_ROOT
         ):
@@ -512,6 +531,10 @@ def to_row(
     metadata["tmax"].update(tmax_protected_fields(protected_paths, protected_cmds))
     if build_context:
         metadata["build_context"] = build_context
+    bake_manifest = os.path.join(env_dir, "verifier", "manifest.json")
+    if os.path.isfile(bake_manifest):
+        with open(bake_manifest, encoding="utf-8") as stream:
+            metadata["tmax"]["verifier_bake"] = json.load(stream)
     if daytona_mem_gb:
         metadata["daytona_mem_gb"] = daytona_mem_gb
     if daytona_cpu:
@@ -543,9 +566,10 @@ def build_rows(
         for r in rows
         if (r.get("pre_test_sh") or "").strip()
     }
+    records = {r["task_id"]: r for r in rows}
     protected = protected_paths_map(rows)
     protected_cmds = protected_cmds_map(rows)
-    ids = sorted(r["task_id"] for r in rows)
+    ids = sorted(records)
     random.Random(seed).shuffle(ids)
     out: list[dict] = []
     reasons: dict[str, int] = {}
@@ -566,6 +590,13 @@ def build_rows(
             row, reason = None, "oracle_over_turn_budget"
         reasons[reason] = reasons.get(reason, 0) + 1
         if row is not None:
+            record = records[tid]
+            if record.get("validated_test_timeout_s"):
+                row["metadata"]["verifier_timeout_sec"] = record[
+                    "validated_test_timeout_s"
+                ]
+            if str(record.get("safeguard_blocked")).lower() in {"1", "true"}:
+                row["metadata"]["safeguard_blocked"] = True
             out.append(row)
             if limit is not None and len(out) >= limit:
                 break
@@ -604,7 +635,10 @@ def prepare(
         raise RefuseError(f"split has {len(rows)} rows, expected {expect_rows}")
     hooked = assert_hook_pairing(rows)
     tasks_root = verify_and_extract(tar_path, rows, work_dir)
-    resource_map = _load_resource_map(parquet_path)
+    if rows[0]["shard"] == TASKS_TAR:
+        resource_map = {r["task_id"]: published_allocations(r) for r in rows}
+    else:
+        resource_map = _load_resource_map(parquet_path)
     if peaks_path is not None:
         latest = load_allocations(peaks_path)
         if set(latest) != {r["task_id"] for r in rows}:

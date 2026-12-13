@@ -5,7 +5,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Preprocess, package, and verify task mixes from pinned upstream commits."""
+"""Prepare and verify training mixes from fixed upstream commits."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ import re
 import shutil
 import subprocess
 import tarfile
-import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,43 +73,6 @@ def extract(archive, target):
                 dest.chmod(member.mode & 0o777)
 
 
-def copy_package_tree(src, dst, *, allow_hf_blobs_roots=()):
-    src_path = Path(src)
-    if not src_path.is_dir():
-        raise ValueError(f"missing upstream task package directory: {src}")
-    blobs_roots = tuple(Path(root).resolve() for root in allow_hf_blobs_roots)
-    dst.mkdir(parents=True, exist_ok=True)
-    for root, dirs, filenames in os.walk(src_path, followlinks=False):
-        root_path = Path(root)
-        rel_root = root_path.relative_to(src_path)
-        for dname in dirs:
-            dpath = root_path / dname
-            if dpath.is_symlink():
-                raise ValueError(f"unsafe symlink in task package: {rel_root / dname}")
-            (dst / rel_root / dname).mkdir(parents=True, exist_ok=True)
-        for fname in filenames:
-            fpath = root_path / fname
-            if fpath.is_symlink():
-                if not blobs_roots:
-                    raise ValueError(
-                        f"unsafe symlink in task package: {rel_root / fname}"
-                    )
-                resolved = fpath.resolve(strict=True)
-                if not resolved.is_file() or not any(
-                    resolved.is_relative_to(broot) for broot in blobs_roots
-                ):
-                    raise ValueError(
-                        f"unsafe symlink in task package: {rel_root / fname}"
-                    )
-                copy_src = resolved
-            else:
-                copy_src = fpath
-            target = dst / rel_root / fname
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(copy_src, target)
-            target.chmod(copy_src.stat().st_mode & 0o777)
-
-
 def check_config(config):
     if set(config) != {"sources", "seed"} or not isinstance(config["seed"], int):
         raise ValueError("configuration requires sources and integer seed")
@@ -125,13 +87,7 @@ def check_config(config):
             "archives",
             "count",
         }
-        optional = {
-            "skip_unsolved",
-            "skip_unpackable",
-            "exclude",
-            "packages_repo",
-            "packages_revision",
-        }
+        optional = {"skip_unsolved", "skip_unpackable", "exclude"}
         if not required <= set(source) <= required | optional:
             raise ValueError(
                 f"source keys must be {sorted(required)}, optionally {sorted(optional)}"
@@ -151,30 +107,6 @@ def check_config(config):
             raise ValueError(
                 "upstream revision must be a full commit SHA, not a branch"
             )
-        has_pkg_repo = "packages_repo" in source
-        has_pkg_rev = "packages_revision" in source
-        if has_pkg_repo != has_pkg_rev:
-            raise ValueError(
-                "packages_repo and packages_revision must be provided together"
-            )
-        if has_pkg_repo:
-            if (
-                not isinstance(source["packages_repo"], str)
-                or "/" not in source["packages_repo"]
-            ):
-                raise ValueError("packages_repo must be an <org>/<dataset> identifier")
-            if not re.fullmatch(r"[0-9a-f]{40}", source["packages_revision"]):
-                raise ValueError(
-                    "packages_revision must be a full commit SHA, not a branch"
-                )
-            if source["archives"]:
-                raise ValueError(
-                    "archives must be empty when packages_repo is configured"
-                )
-        elif not isinstance(source["archives"], list) or not source["archives"]:
-            raise ValueError(
-                "archives must be non-empty unless packages_repo is configured"
-            )
         if source["adapter"] not in {"swe_peaks", "tmax_reaudit"}:
             raise ValueError("supported adapters: swe_peaks, tmax_reaudit")
         count = source["count"]
@@ -188,7 +120,7 @@ def check_config(config):
 
 
 def fetch_source(source, cache, token):
-    from huggingface_hub import hf_hub_download, HfApi, snapshot_download
+    from huggingface_hub import hf_hub_download, HfApi
 
     info = HfApi(token=token).dataset_info(
         source["repo"], revision=source["revision"], files_metadata=True
@@ -237,88 +169,13 @@ def fetch_source(source, cache, token):
                 ):
                     raise ValueError("invalid offline cache manifest entry")
                 filenames.append(item["file"])
-    if "packages_repo" in source:
-        import pyarrow.parquet as pq
-
-        pkg_repo = source["packages_repo"]
-        pkg_rev = source["packages_revision"]
-        pkg_info = HfApi(token=token).dataset_info(pkg_repo, revision=pkg_rev)
-        if pkg_info.sha != pkg_rev:
-            raise ValueError("packages_repo did not resolve to the requested commit")
-        meta_jsonl = Path(
-            hf_hub_download(
-                pkg_repo,
-                "metadata.jsonl",
-                repo_type="dataset",
-                revision=pkg_info.sha,
-                cache_dir=cache,
-                token=token,
-            )
-        )
-        path_by_id = {}
-        for line in meta_jsonl.read_text().splitlines():
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            tid = entry.get("task_id")
-            tpath = entry.get("task_path")
-            if isinstance(tid, str) and isinstance(tpath, str):
-                path_by_id[tid] = tpath
-        md_rows = pq.read_table(files[source["metadata"]]["path"]).to_pylist()
-        id_key = "task_id" if md_rows and "task_id" in md_rows[0] else "instance_id"
-        excluded = set(source.get("exclude", []))
-        wanted = [r[id_key] for r in md_rows if r[id_key] not in excluded]
-        task_paths = {}
-        for tid in wanted:
-            tpath = path_by_id.get(tid)
-            if not tpath:
-                raise ValueError(f"{pkg_repo}@{pkg_rev}: missing task_path for {tid}")
-            rel = Path(tpath)
-            if rel.is_absolute() or ".." in rel.parts:
-                raise ValueError(f"unsafe task_path in {pkg_repo}: {tpath}")
-            task_paths[tid] = tpath
-        allow_patterns = [f"{p}/**" for p in sorted(set(task_paths.values()))]
-        snap_root = Path(
-            snapshot_download(
-                pkg_repo,
-                repo_type="dataset",
-                revision=pkg_info.sha,
-                allow_patterns=allow_patterns,
-                cache_dir=cache,
-                token=token,
-            )
-        )
-        files["__packages__"] = {
-            "root": snap_root,
-            "task_paths": task_paths,
-            "metadata_jsonl_sha256": digest(meta_jsonl),
-        }
     return files
 
 
 def resources(source, record):
     sizing = pack._tmax_modules("resource_sizing")
     if source["adapter"] == "tmax_reaudit":
-        import math
-
-        result = {"daytona_cpu": int(record["req_cpus"])}
-        for column, field, cap in (
-            ("req_memory_mb", "daytona_mem_gb", 16),
-            ("est_disk_mb", "daytona_disk_gb", 50),
-        ):
-            value = record[column]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value <= 0
-            ):
-                raise ValueError(f"invalid published allocation: {column}")
-            value = math.ceil(value / 1024)
-            if value > cap:
-                raise ValueError(f"published allocation exceeds platform cap: {column}")
-            result[field] = value
-        return result
+        return sizing.published_allocations(record)
     result = {"daytona_cpu": 1}
     for column, field, cap in (
         ("peak_ram_mb", "daytona_mem_gb", 16),
@@ -351,7 +208,7 @@ def materialize_solution(task, record):
     return True
 
 
-def check_package_hashes(tasks, metadata, id_key, source, log):
+def check_package_hashes(tasks, metadata, id_key, source):
     """Check the original files before adding solutions or patching Dockerfiles."""
     snapshot = pack._tmax_modules("reaudit_snapshot")
     mismatches = []
@@ -366,17 +223,11 @@ def check_package_hashes(tasks, metadata, id_key, source, log):
         actual = snapshot.package_sha256((p, (task / p).read_bytes()) for p in paths)
         if actual != record["task_content_sha256"]:
             mismatches.append(tid)
-    if not mismatches:
-        return
-    message = (
-        f"{source['name']}: {len(mismatches)}/{len(metadata)} packages differ from "
-        f"task_content_sha256 (first: {mismatches[0]})"
-    )
-    if "packages_repo" not in source:
-        raise ValueError(message)
-    # External packages may intentionally come from a different release.
-    log(source=source["name"], status="package_hash_mismatch", tasks=mismatches)
-    warnings.warn(message, stacklevel=2)
+    if mismatches:
+        raise ValueError(
+            f"{source['name']}: {len(mismatches)}/{len(metadata)} packages differ from "
+            f"task_content_sha256 (first: {mismatches[0]})"
+        )
 
 
 def prepare_source(source, files, stage, checkpoints, log):
@@ -389,7 +240,8 @@ def prepare_source(source, files, stage, checkpoints, log):
     id_key = "task_id" if "task_id" in table.column_names else "instance_id"
     ids = [record[id_key] for record in metadata]
     if len(ids) != len(set(ids)) or any(
-        not isinstance(tid, str) or Path(tid).name != tid for tid in ids
+        not isinstance(tid, str) or tid in ("", ".", "..") or Path(tid).name != tid
+        for tid in ids
     ):
         raise ValueError("task IDs must be unique path components")
     excluded = set(source.get("exclude", []))
@@ -402,61 +254,22 @@ def prepare_source(source, files, stage, checkpoints, log):
         source["adapter"] == "tmax_reaudit"
         and "task_content_sha256" in table.column_names
     )
-    if check_hashes and (home / "tasks").exists():
+    if (home / "tasks").exists():
         # A resumed stage may contain generated solutions. Keep row checkpoints
         # separate and verify a fresh copy of the source files on every build.
         shutil.rmtree(home / "tasks")
-    if "__packages__" in files:
-        pkg = files["__packages__"]
-        pkg_root = Path(pkg["root"])
-        blobs_roots = tuple(
-            cand
-            for cand in (
-                pkg_root.parent.parent / "blobs",
-                pkg_root.parent.parent.parent / "blobs",
-            )
-            if cand.is_dir()
-        )
-        task_paths = pkg["task_paths"]
-        (home / "tasks").mkdir(parents=True, exist_ok=True)
+    for filename in source["archives"]:
+        extract(files[filename]["path"], home)
+    actual_ids = {p.name for p in (home / "tasks").iterdir() if p.is_dir()}
+    if actual_ids != set(ids):
+        raise ValueError(f"{source['name']}: package and metadata membership differ")
+    if check_hashes:
+        check_package_hashes(home / "tasks", metadata, id_key, source)
+    if excluded:
         for tid in sorted(excluded):
+            shutil.rmtree(home / "tasks" / tid)
             log(source=source["name"], task=tid, status="skipped", reason="excluded")
         metadata = [record for record in metadata if record[id_key] not in excluded]
-        for record in metadata:
-            tid = record[id_key]
-            tpath = task_paths.get(tid)
-            if not tpath:
-                raise ValueError(
-                    f"{source['name']}: missing upstream package for {tid}"
-                )
-            copy_package_tree(
-                pkg_root / tpath,
-                home / "tasks" / tid,
-                allow_hf_blobs_roots=blobs_roots,
-            )
-        actual_ids = {p.name for p in (home / "tasks").iterdir() if p.is_dir()}
-        expected_ids = {record[id_key] for record in metadata}
-        if actual_ids != expected_ids:
-            raise ValueError(
-                f"{source['name']}: package and metadata membership differ"
-            )
-    else:
-        for filename in source["archives"]:
-            extract(files[filename]["path"], home)
-        actual_ids = {p.name for p in (home / "tasks").iterdir() if p.is_dir()}
-        if actual_ids != set(ids):
-            raise ValueError(
-                f"{source['name']}: package and metadata membership differ"
-            )
-        if excluded:
-            for tid in sorted(excluded):
-                shutil.rmtree(home / "tasks" / tid)
-                log(
-                    source=source["name"], task=tid, status="skipped", reason="excluded"
-                )
-            metadata = [record for record in metadata if record[id_key] not in excluded]
-    if check_hashes:
-        check_package_hashes(home / "tasks", metadata, id_key, source, log)
     if source["adapter"] == "tmax_reaudit":
         solved = []
         for record in metadata:
@@ -544,9 +357,6 @@ def prepare_source(source, files, stage, checkpoints, log):
                 "revision": source["revision"],
                 "adapter": source["adapter"],
             }
-            if "packages_repo" in source:
-                md["source"]["packages_repo"] = source["packages_repo"]
-                md["source"]["packages_revision"] = source["packages_revision"]
             md["resource_inputs"] = {
                 key: record.get(key)
                 for key in (
@@ -593,27 +403,27 @@ def prepare_source(source, files, stage, checkpoints, log):
 
 def verify(root):
     manifest = json.loads((root / "manifest.json").read_text())
-    release_id = manifest.pop("release_sha256")
-    if hashlib.sha256(encoded(manifest)).hexdigest() != release_id:
-        raise ValueError("release manifest digest mismatch")
+    bundle_id = manifest.pop("release_sha256")
+    if hashlib.sha256(encoded(manifest)).hexdigest() != bundle_id:
+        raise ValueError("prepared mix manifest digest mismatch")
     expected_files = set(manifest["files"]) | {"manifest.json"}
     actual_files = {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
     if actual_files != expected_files:
-        raise ValueError("release file membership differs from manifest")
+        raise ValueError("prepared file membership differs from manifest")
     for name, expected in manifest["files"].items():
         if (
             Path(name).is_absolute()
             or ".." in Path(name).parts
             or digest(root / name) != expected
         ):
-            raise ValueError(f"release file digest mismatch: {name}")
-    return {**manifest, "release_sha256": release_id}
+            raise ValueError(f"prepared file digest mismatch: {name}")
+    return {**manifest, "release_sha256": bundle_id}
 
 
 def build(config, out, cache=None, token=None):
     check_config(config)
     if os.environ.get("SWE_EMIT_AGENT_TIMEOUT", "0") != "0":
-        raise ValueError("release preparation requires SWE_EMIT_AGENT_TIMEOUT=0")
+        raise ValueError("preprocessing requires SWE_EMIT_AGENT_TIMEOUT=0")
     checkout = Path(pack._checkout_root())
     code = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=checkout, text=True
@@ -623,7 +433,7 @@ def build(config, out, cache=None, token=None):
         cwd=checkout,
         text=True,
     ).strip():
-        raise ValueError("commit preparation code before producing a release")
+        raise ValueError("commit preparation code before building a mix")
     identity = {
         "config": config,
         "code_commit": code,
@@ -646,19 +456,12 @@ def build(config, out, cache=None, token=None):
         for source in config["sources"]:
             log(source=source["name"], status="fetch")
             files = fetch_source(source, cache, token)
-            file_digests = {
-                name: record["sha256"]
-                for name, record in files.items()
-                if name != "__packages__"
-            }
-            if (
-                "__packages__" in files
-                and "metadata_jsonl_sha256" in files["__packages__"]
-            ):
-                file_digests["packages:metadata.jsonl"] = files["__packages__"][
-                    "metadata_jsonl_sha256"
-                ]
-            provenance.append({**source, "files": file_digests})
+            provenance.append(
+                {
+                    **source,
+                    "files": {name: record["sha256"] for name, record in files.items()},
+                }
+            )
             rows.extend(
                 prepare_source(
                     {**source, "selection_seed": config["seed"]},
@@ -668,6 +471,8 @@ def build(config, out, cache=None, token=None):
                     log,
                 )
             )
+        if not rows:
+            raise ValueError("refusing to build an empty mix")
         ids = [row["metadata"]["instance_id"] for row in rows]
         if len(ids) != len(set(ids)):
             raise ValueError("task ID collision across sources")
@@ -695,16 +500,16 @@ def build(config, out, cache=None, token=None):
                 if p.is_file() and p != stage / "manifest.json"
             },
         }
-        release_id = hashlib.sha256(encoded(manifest)).hexdigest()
-        write_json(stage / "manifest.json", {**manifest, "release_sha256": release_id})
+        bundle_id = hashlib.sha256(encoded(manifest)).hexdigest()
+        write_json(stage / "manifest.json", {**manifest, "release_sha256": bundle_id})
         verify(stage)
-        destination = out / "releases" / release_id
+        destination = out / "mixes" / bundle_id
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
             verify(destination)
         else:
             shutil.copytree(stage, destination)
-        log(status="complete", release_sha256=release_id, rows=len(rows))
+        log(status="complete", release_sha256=bundle_id, rows=len(rows))
         return destination
 
 
@@ -712,8 +517,8 @@ def publish(root, repo, token=None):
     from huggingface_hub import CommitOperationAdd, hf_hub_download, HfApi
 
     manifest = verify(root)
-    release_id = manifest["release_sha256"]
-    archive = root.parent / (release_id + ".tar")
+    bundle_id = manifest["release_sha256"]
+    archive = root.parent / (bundle_id + ".tar")
     with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as bundle:
         for path in sorted(root.rglob("*")):
             if not path.is_file():
@@ -723,18 +528,18 @@ def publish(root, repo, token=None):
             member.mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
             with path.open("rb") as stream:
                 bundle.addfile(member, stream)
-    path_in_repo = f"releases/{release_id}/release.tar"
+    path_in_repo = f"releases/{bundle_id}/release.tar"
     api = HfApi(token=token)
     info = api.dataset_info(repo)
     result = api.create_commit(
         repo,
         repo_type="dataset",
         parent_commit=info.sha,
-        commit_message=f"Publish prepared data {release_id[:12]}",
+        commit_message=f"Update bundle {bundle_id[:12]}",
         operations=[
             CommitOperationAdd(path_in_repo=path_in_repo, path_or_fileobj=str(archive)),
             CommitOperationAdd(
-                path_in_repo=f"releases/{release_id}/manifest.json",
+                path_in_repo=f"releases/{bundle_id}/manifest.json",
                 path_or_fileobj=str(root / "manifest.json"),
             ),
         ],
@@ -743,34 +548,34 @@ def publish(root, repo, token=None):
         repo, path_in_repo, repo_type="dataset", revision=result.oid, token=token
     )
     if digest(downloaded) != digest(archive):
-        raise ValueError("published archive differs from local release")
+        raise ValueError("published archive differs from local mix")
     return {
         "repo": repo,
         "revision": result.oid,
-        "release_sha256": release_id,
+        "release_sha256": bundle_id,
         "archive_sha256": digest(archive),
     }
 
 
-def fetch_release(repo, revision, release_id, out, token=None):
+def fetch_bundle(repo, revision, bundle_id, out, token=None):
     from huggingface_hub import hf_hub_download
 
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or not re.fullmatch(
-        r"[0-9a-f]{64}", release_id
+        r"[0-9a-f]{64}", bundle_id
     ):
-        raise ValueError("fetch requires full publication commit and release SHA256")
+        raise ValueError("fetch requires full commit and bundle SHA256")
     if out.exists():
         raise ValueError("fetch destination must be new")
     path = hf_hub_download(
         repo,
-        f"releases/{release_id}/release.tar",
+        f"releases/{bundle_id}/release.tar",
         repo_type="dataset",
         revision=revision,
         token=token,
     )
     extract(path, out)
-    if verify(out)["release_sha256"] != release_id:
-        raise ValueError("downloaded release is not the requested release")
+    if verify(out)["release_sha256"] != bundle_id:
+        raise ValueError("downloaded bundle digest mismatch")
     return out
 
 
@@ -783,12 +588,12 @@ def main():
     build_parser.add_argument("--out", required=True, type=Path)
     build_parser.add_argument("--cache-dir")
     publish_parser = sub.add_parser("publish")
-    publish_parser.add_argument("--release", required=True, type=Path)
+    publish_parser.add_argument("--prepared-dir", required=True, type=Path)
     publish_parser.add_argument("--repo", required=True)
     fetch_parser = sub.add_parser("fetch")
     fetch_parser.add_argument("--repo", required=True)
     fetch_parser.add_argument("--revision", required=True)
-    fetch_parser.add_argument("--release-sha256", required=True)
+    fetch_parser.add_argument("--bundle-sha256", required=True)
     fetch_parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     token = args.token_file.read_text().strip() if args.token_file else None
@@ -797,12 +602,10 @@ def main():
             build(json.loads(args.config.read_text()), args.out, args.cache_dir, token)
         )
     elif args.command == "publish":
-        result = publish(args.release, args.repo, token)
+        result = publish(args.prepared_dir, args.repo, token)
     else:
         result = str(
-            fetch_release(
-                args.repo, args.revision, args.release_sha256, args.out, token
-            )
+            fetch_bundle(args.repo, args.revision, args.bundle_sha256, args.out, token)
         )
     print(json.dumps(result))
 

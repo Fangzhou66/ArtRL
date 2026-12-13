@@ -31,7 +31,7 @@ pack_to_dataset`, the way the evolve scripts reach their siblings) as well as do
 enforces that layering: no `tmax` → `evolve` import outside the three it pins, no `harness` →
 `tmax`/`evolve` import, no internal run-time import from `harness.generation`, and no run-time
 import of a backbone from `harness`, `tmax` or `evolve`. Of the three pinned `tmax` → `evolve`
-imports, two sit in files hashed into the sandbox reuse digest; the third is a release tool
+imports, two sit in files hashed into the sandbox reuse digest; the third is the experiment setup script
 (`tmax/new_root.py`) driving evolve's packaging. Two offline runbook tools also call core
 TorchTitan's checkpoint-conversion script
 (`backbone/torchtitan/core/scripts/checkpoint_conversion/convert_to_hf.py`), and are pinned the

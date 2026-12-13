@@ -1,4 +1,4 @@
-# tmax seed pipeline (RTS / SWE-Smith)
+# tmax seed-data pipeline (RTS / TerminalWorld / SWE-Smith)
 
 How to turn a published **seed corpus** of terminal-agent tasks into a training
 JSONL the tmax RL loop can roll out on. All Harbor-format seed corpora share the
@@ -16,14 +16,8 @@ columns differ.
 
 ## 1. Seed corpora and Harbor layout
 
-The default seed configuration requires a single `ArtRL/calibforge-partial`
-snapshot with metadata and task packages. The current revision provides metadata
-only. See
-[`evolve/PREPROCESSING.md`](../evolve/PREPROCESSING.md) for the preprocessing
-workflow. To point a build or fetch at any mirror or custom dataset
-repository (`<org>/<dataset>`), update `"repo"` and `"revision"` in your
-`evolve/seeds.json` config or pass `--repo <org>/<dataset>` and
-`--revision <full-hf-commit-sha>` to `evolve/preprocessing.py`.
+The [preprocessing guide](../evolve/PREPROCESSING.md) explains how to use
+the pinned snapshot in `evolve/seeds.json` or a compatible snapshot of your own.
 
 Any Harbor-format seed corpus (general terminal task suites, RTS-style
 synthesized corpora, or Python repository bug-fix suites such as SWE-Smith and
@@ -169,28 +163,18 @@ higher-value families.
 
 ## 4. End-to-end recipe
 
-### Short path: preprocessing pipeline
+### Short path for a prepared mix
 
-For a complete snapshot or an already published mix, one command replaces
-the manual download, extract, adapt, and filter sequence:
+Run from a clean checkout with read access to the configured snapshot.
 
 ```bash
-# The default build requires a complete ArtRL snapshot:
-python evolve/preprocessing.py build \
-    --config evolve/seeds.json \
-    --out ./data/prepared
-
-# Or fetch an already-built archive from Hugging Face:
-python evolve/preprocessing.py fetch \
-    --repo <org>/<dataset> \
-    --revision <full-hf-commit-sha> \
-    --release-sha256 <release-sha256> \
-    --out ./prepared
+python evolve/preprocessing.py build --config evolve/seeds.json --out ./data/prepared
 ```
 
-`fetch` checks every extracted file against the manifest and refuses an
-archive whose hash differs from the one requested. Point `SWE_PROMPT_DATA` at
-`<prepared>/mix.jsonl` and launch via [`README.md`](README.md#run).
+The last line gives the output directory as a JSON string. Keep `mix.jsonl`
+and `sources/` together. Pass the directory to `repro_9b.sh --prepared-dir`
+or point `SWE_PROMPT_DATA` at `<prepared-dir>/mix.jsonl` for a standalone trainer.
+See [`README_TERMINALWORLD.md`](README_TERMINALWORLD.md) section 2.
 
 Each row declares its own `daytona_cpu` / `daytona_mem_gb` / `daytona_disk_gb`,
 which take precedence over the fleet defaults, and ships a Dockerfile rather than
@@ -202,7 +186,7 @@ few packages before committing a run to them:
 
 ```bash
 python evolve/daytona_revalidate.py \
-    release/sources/<corpus>/tasks/<task-id> --shortcut "true"
+    <prepared-dir>/sources/<corpus>/tasks/<task-id> --shortcut "true"
 ```
 
 That boots the package through the same harness path a training rollout uses,
@@ -212,9 +196,9 @@ infrastructure error is the finding. A task whose image fails to build makes
 every rollout on it retry sandbox creation, and a few of those saturate the
 rollout workers.
 
-To prepare a different corpus selection, see
+For other input sources, see
 [`evolve/PREPROCESSING.md`](../evolve/PREPROCESSING.md). The rest of this
-section is the manual path, for a corpus that has no release.
+section covers preparation from raw task directories.
 
 ### Manual path
 

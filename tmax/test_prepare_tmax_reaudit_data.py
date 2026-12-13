@@ -679,6 +679,11 @@ def test_two_file_snapshot_keeps_logical_paths_online_and_offline():
     manifest = json.loads(out.with_suffix(".manifest.json").read_text())
     assert set(manifest["files"]) == set(paths)
     assert manifest["preparation"]["rows"] == 2
+    # A paired archive carries final allocations, even below the legacy floor.
+    assert all(
+        json.loads(line)["metadata"]["daytona_disk_gb"] == 1
+        for line in out.read_text().splitlines()
+    )
     assert manifest["revision"] == snapshot.sha
     with patch.object(
         sys, "argv", ["prepare", "--out", str(out), "--tar", tar, "--parquet", parquet]
@@ -688,6 +693,40 @@ def test_two_file_snapshot_keeps_logical_paths_online_and_offline():
     assert local["revision"] is None
     assert local["files"] == manifest["files"]
     assert local["output"]["sha256"] == manifest["output"]["sha256"]
+
+
+def test_paired_snapshot_infers_both_paths_but_validates_the_archive():
+    import pyarrow.parquet as pq
+
+    parquet, tar, work = _fixture([HOOKED, UNHOOKED])
+    table = pq.read_table(parquet)
+    table = table.append_column("solution_format", [["terminus_tmux_actions_v1"] * 2])
+    for col in ("member_prefix", "shard"):
+        pq.write_table(table.drop([col]), parquet)
+        try:
+            R.load_split(parquet)
+        except R.RefuseError as error:
+            assert col in str(error)
+        else:
+            raise AssertionError("partially declared archive layout accepted")
+    pq.write_table(table.drop(["member_prefix", "shard"]), parquet)
+    rows = R.load_split(parquet)
+    assert all(
+        r["member_prefix"] == "tasks/" + r["task_id"] and r["shard"] == R.TASKS_TAR
+        for r in rows
+    )
+    tasks = R.verify_and_extract(tar, rows, work)
+    tid = rows[0]["task_id"]
+    rows[0].update(validated_test_timeout_s=900, safeguard_blocked=True)
+    verifier = pathlib.Path(tasks) / tid / "environment/verifier"
+    verifier.mkdir()
+    (verifier / "manifest.json").write_text('{"packages": []}')
+    built, _ = R.build_rows(tasks, rows, resource_map={})
+    metadata = {r["label"]: r["metadata"] for r in built}
+    assert metadata[tid]["tmax"]["verifier_bake"] == {"packages": []}
+    assert metadata[tid]["verifier_timeout_sec"] == 900
+    assert metadata[tid]["safeguard_blocked"] is True
+    assert "safeguard_blocked" not in metadata[rows[1]["task_id"]]
 
 
 def test_mixed_layouts_and_incomplete_snapshots_are_refused():
