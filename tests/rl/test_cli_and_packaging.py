@@ -297,6 +297,7 @@ class TestCliDispatchAndMissingExtras:
             "-m",
             "pytest",
             "examples/math_tinker_free",
+            "examples/quickstart_rewrite",
             "-q",
         ]
 

@@ -294,7 +294,11 @@ def _suite_invocation(repo_root: Path, suite: str) -> tuple[list[str], Path, boo
         ]
         return (targets, repo_root, False)
     if suite == "examples":
-        return (["examples/math_tinker_free"], repo_root, False)
+        return (
+            ["examples/math_tinker_free", "examples/quickstart_rewrite"],
+            repo_root,
+            False,
+        )
     if suite == "core":
         return (
             ["tests/unit_tests"],

@@ -63,16 +63,44 @@ uv pip install -e ".[evolve]"
 
 Optional extras: `".[dev]"` (local tests &amp; lint), `".[math]"` ($0 free-tier Tinker math example), `".[tinker]"` (cloud LoRA RL on Tinker). For the full Linux/CUDA 13.0 TorchTitan GPU stack, run `uv sync --project tmax/runbook`.
 
+Verify your install offline in ~2 seconds with no GPU or API keys:
+
+```bash
+uv pip install -e ".[dev]" && art-rl info && art-rl test smoke
+```
+
 ## Quick Start
 
-### 1. Plug ART-RL into any RL loop (5 lines)
+### 1. How ArtRL Rewrites Saturated Tasks (`examples/quickstart_rewrite/`)
 
-Works with **TorchTitan, Tinker, veRL, TRL, OpenRLHF, or your own loop**. The trainer and evolver communicate solely through files under one root directory:
+When every rollout for a task passes or fails, advantage collapses to zero. With `ArtRL`, the trainer writes a lightweight signal file under a shared root directory (`runs/<run>/signals/*.json`), and an asynchronous rewriter (`art-rl evolve`) reads the student traces, updates the task and grading suite, verifies the revision in a fresh sandbox, and atomically publishes a new mix (`data/mix/live.jsonl`) for the next `pool.sample(...)`.
+
+For example, in our Terminal-Bench 2.1 run on `ipv4-checksum` (`debugging_20260416_031414_002`), once revision `r2` hit **12/12 pass** (group 11820), the rewriter dropped pre-slicing of `ip_header_len` in `/app/analyzer.c` and added `packet8.bin` (a 24-byte IPv4 Router Alert header):
+
+```diff
+--- a/r2/environment/files/analyzer.c
++++ b/r3/environment/files/analyzer.c
+-    ip_header_len = get_ipv4_header_len(ip_header);
+-    *checksum_valid = verify_ipv4_header_checksum(ip_header, ip_header_len);
++    /* Verify the checksum over what was captured from the IP layer on */
++    *checksum_valid = verify_ipv4_header_checksum(ip_header,
++                                                  packet_len - ETH_HEADER_LEN);
+```
+
+After `pool.sample(...)` hot-reloaded `r3`, the policy scored **10/12** on group 13446 (and **9/12** on group 14204), restoring RL gradient without pausing training.
+
+Replay that exact `12/12 -> signal -> r3 rewrite -> 10/12` cycle locally in under a second (offline, no keys or GPU needed):
+
+```bash
+python -m examples.quickstart_rewrite.demo
+```
+
+Integrating into any custom trainer (`TorchTitan`, `Tinker`, `veRL`, `TRL`, `OpenRLHF`) takes 5 lines using the seed format in [`examples/quickstart_rewrite/tasks.jsonl`](examples/quickstart_rewrite/tasks.jsonl):
 
 ```python
 from art_rl import ArtRL
 
-pool = ArtRL.open("./exp-my-rl", seed_tasks="./tasks.jsonl", run="grpo-run-1")
+pool = ArtRL.open("./exp-my-rl", seed_tasks="examples/quickstart_rewrite/tasks.jsonl", run="grpo-run-1")
 
 for step in range(num_steps):
     batch = pool.sample(32)                              # auto hot-reloads evolved tasks
@@ -81,23 +109,19 @@ for step in range(num_steps):
         pool.report(task, rewards=r, traces=t)           # emits harder/easier signals on 0-variance groups
 ```
 
-Start the asynchronous rewriter beside your trainer in a second terminal:
+In live training, run the asynchronous rewriter beside your trainer in a second terminal (`art-rl evolve` invokes a local `claude` or `codex` coding-agent CLI using your configured API key such as `ANTHROPIC_API_KEY`, plus a sandbox backend such as `DAYTONA_API_KEY`):
 
 ```bash
-art-rl evolve --root ./exp-my-rl                         # add `--once --dry --limit 1` for an offline dry-run
+art-rl evolve --root ./exp-my-rl                         # add `--once --dry --limit 1` for a dry-run inspect pass
 ```
 
-Verify your local install offline (~2s, no GPU or API keys):
+See [`examples/quickstart_rewrite/README.md`](examples/quickstart_rewrite/README.md) for details.
 
-```bash
-uv pip install -e ".[dev]" && art-rl info && art-rl test smoke
-```
+### 2. End-to-End Math RL for $0 on Tinker (`examples/math_tinker_free/`)
 
-### 2. Try ART-RL for $0 on Tinker's free tier
+Run a complete ArtRL loop (LoRA trainer + asynchronous task author) on math problems with only a `TINKER_API_KEY` and **$0 spend** via Tinker's free tier (`thinkingmachines/Inkling-2-Mini:peft:65536:free`).
 
-Run a full ART-RL loop (LoRA trainer + asynchronous task author) on math problems with only a `TINKER_API_KEY` and **$0 spend** via Tinker's free tier (`thinkingmachines/Inkling-2-Mini:peft:65536:free`).
-
-First, install the math extra and run a short 6-step smoke test (16 problems, ~25 min) to verify live training and task rewriting end to end:
+Install the math extra and run a 6-step smoke test (16 problems, ~25 min) to verify live training and task rewriting end to end:
 
 ```bash
 uv pip install -e ".[math]"
@@ -105,13 +129,30 @@ export TINKER_API_KEY=...
 bash examples/math_tinker_free/run.sh --smoke
 ```
 
-Once the smoke run works, launch a full 50-step ART-RL run on 128 DeepMath-103K problems in one line (pass `--detach` to run in the background, or adjust `--steps` to scale up):
+Once the smoke run finishes, launch a full 50-step ArtRL run on 128 DeepMath-103K problems in one line (pass `--detach` to run in the background, or adjust `--steps` to scale up):
 
 ```bash
 bash examples/math_tinker_free/run.sh --steps 50
 ```
 
 Print accuracy, mixed-group counts, and rewrite stats anytime with `python -m examples.math_tinker_free.report exp/math-artrl`. For offline `--dry-run` checks, the Fixed-task RL comparison (`run_comparison.sh`), and full results, see [`examples/math_tinker_free/README.md`](examples/math_tinker_free/README.md). For terminal-agent Tinker LoRA RL and Hugging Face export, see [`backbone/tinker/README.md`](backbone/tinker/README.md).
+
+### 3. End-to-End Math RL on TorchTitan + vLLM (`backbone/torchtitan/rl/examples/dapo_math/`)
+
+Run single-turn DAPO-Math RL + AIME 2025 validation using the TorchTitan trainer and vLLM rollout engine (`math-verify` reward), with `ArtRL` wired into `DapoMathDataset` and `DapoMathRollouter`:
+
+```bash
+export PYTHONPATH="$PWD:$PWD/backbone/torchtitan/core:${PYTHONPATH:-}"
+export ART_RL_ROOT=./exp/dapo-math-smoke
+
+# 2-GPU Qwen3-0.6B smoke (1 TP=1 trainer + 1 TP=1 generator; set --hf_assets_path to your weights)
+python -m backbone.torchtitan.rl.train \
+  --module backbone.torchtitan.rl.examples.dapo_math \
+  --config rl_dapo_qwen3_0_6b_math_artrl_smoke \
+  --hf_assets_path /abs/path/to/Qwen3-0.6B
+```
+
+For full 8-GPU Qwen3-4B-Base recipes (`rl_dapo_qwen3_4b_math_8k` and `rl_dapo_qwen3_4b_math_32k`) and environment setup, see [`backbone/torchtitan/rl/examples/dapo_math/README.md`](backbone/torchtitan/rl/examples/dapo_math/README.md).
 
 ## Reproduce Our Paper
 
@@ -158,7 +199,9 @@ Paper: [ART-RL: Adaptively Rewriting Tasks Online for Agentic RL](https://yichua
 | Path | Description |
 | --- | --- |
 | `art_rl/` | Python SDK (`ArtRL` in `sdk.py`) and `art-rl` CLI (`cli.py`) |
-| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ART-RL example (`run.sh` and `run_comparison.sh`) |
+| [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Offline walkthrough of `ArtRL` signal -> rewrite -> hot-reload on recorded `ipv4-checksum` |
+| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ArtRL example (`run.sh` and `run_comparison.sh`) |
+| [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) | Single-turn DAPO-Math + AIME 2025 RL example on TorchTitan + vLLM with `ArtRL` hooks |
 | [`evolve/`](evolve/README.md) | Asynchronous task-rewriting loop (`run_loop.py`), verification/audit checks, and task-package utilities |
 | [`tmax/`](tmax/README.md) | Task environment, grading, on-disk contract (`LAYOUT.md`), dataset builders, and GPU launchers (`tmax/runbook/`) |
 | [`harness/`](harness/README.md) | Sandboxes (Daytona, Harbor compose), agent loops (Terminus-2, mini-SWE-agent, OpenHands, Claude Code), and `harness.generation` |
