@@ -28,7 +28,7 @@
 
 **ArtRL** stands for **A**daptively **R**ewriting **T**asks Online for Agentic **RL**: instead of training on a fixed task pool, it keeps rewriting the tasks themselves while RL runs.
 
-Fixed RL task pools plateau once easy tasks reach `all pass` and hard tasks stay `all fail`, since both yield zero advantage. **ArtRL** runs asynchronous coding agents alongside your trainer. Whenever a group has zero variance, an agent reads the rollout traces, rewrites the task harder or easier, verifies it in a fresh sandbox, and hot-reloads it back into training with **zero trainer wait**, delivering **1.7x to 2.0x** the RL gain of fixed-task training on Terminal-Bench 2.1.
+Fixed RL task pools plateau once easy tasks reach `all pass` and hard tasks stay `all fail`, since both yield zero advantage. **ArtRL** runs asynchronous coding agents alongside your trainer: whenever a group has zero variance, an agent reads the rollout traces, rewrites the task harder or easier, verifies it in a fresh sandbox, and hot-reloads it into training with **zero trainer wait**. On Terminal-Bench 2.1, ArtRL delivers **1.7x to 2.0x** the RL gain of fixed-task training and achieves state-of-the-art performance among models trained from the same base model, reaching **40.2%** on Qwen3.5-9B and scaling to **56.0%**&nbsp;on&nbsp;Qwen3.5-122B-A10B.
 
 ## Results
 
