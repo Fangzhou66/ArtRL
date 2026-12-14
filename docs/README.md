@@ -39,6 +39,7 @@ Central index of guides, contracts, dataset pipelines, and runbooks across the `
 | [`tmax/TASK_EVOLUTION.md`](../tmax/TASK_EVOLUTION.md) | Trainer-side zero-variance signal emission (`0/k` and `k/k`) and how it integrates with rollout batches |
 | [`tmax/EVOLVE_LOOP.md`](../tmax/EVOLVE_LOOP.md) | Full lifecycle of one task through rewriting, decoupled verification, probing, simplification, and mix publication |
 | [`tmax/README_SEED.md`](../tmax/README_SEED.md) | Harbor seed task-tree layout, quality filters, and `prepare_rts_data.py` |
+| [`preparation/README.md`](../preparation/README.md) | Audit CalibForge tasks, generate solutions, measure resources and check instruction overlap |
 | [`evolve/PREPROCESSING.md`](../evolve/PREPROCESSING.md) | Build and verify training mixes with `evolve/preprocessing.py` |
 | [`tmax/SANDBOX_SIZING.md`](../tmax/SANDBOX_SIZING.md) | Deriving per-task Daytona CPU, memory, and disk allocations from measured resource peaks |
 | [`evolve/RUNBOOK.md`](../evolve/RUNBOOK.md) | Operating the continuous online evolution systemd service and monitoring its outputs |

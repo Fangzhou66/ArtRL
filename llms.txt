@@ -47,7 +47,7 @@ requires `DAYTONA_API_KEY` and a rewriter model.
   for $0 on Tinker's free tier, with only `TINKER_API_KEY` (`uv pip install -e ".[math]"`).
 - [tmax/EVOLVE_QUICKSTART.md](tmax/EVOLVE_QUICKSTART.md): a run with the loop, start to finish.
 - [tmax/runbook/REPRO_9B.md](tmax/runbook/REPRO_9B.md): reproducing the 9B ART-RL
-  recipe with a pinned seed snapshot or a prepared mix.
+  recipe with [locally prepared seeds](preparation/README.md) or an existing mix.
 - [tmax/README_TERMINALWORLD.md](tmax/README_TERMINALWORLD.md): the open-source entry point, with
   nothing provisioned for you.
 - [tmax/runbook/README.md](tmax/runbook/README.md): starting a run on a host that has a profile.

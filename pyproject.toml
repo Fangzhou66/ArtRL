@@ -20,6 +20,7 @@ version = "0.1.0"
 dependencies = []
 
 [project.optional-dependencies]
+prep = ["harbor==0.22.0", "huggingface-hub", "jsonschema>=4.18", "pyarrow", "requests"]
 evolve = [
     "pyyaml",
     "requests",
@@ -86,8 +87,11 @@ torchtitan = "backbone/torchtitan/core/torchtitan"
 
 [tool.setuptools.packages.find]
 where = [".", "backbone/torchtitan/core"]
-include = ["art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"]
+include = ["preparation*", "art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"]
 exclude = ["backbone.torchtitan.core*"]
+
+[tool.setuptools.package-data]
+preparation = ["audit.txt", "audit.schema.json"]
 
 [tool.pytest.ini_options]
 addopts = ["--showlocals"]  # show local variables in tracebacks
