@@ -21,13 +21,6 @@
 </p>
 
 <p align="center">
-  <a href="https://artrl.ai/assets/ArtRL.pdf"><b>Paper</b></a> &nbsp;|&nbsp;
-  <a href="https://github.com/facebookresearch/ArtRL"><b>Code</b></a> &nbsp;|&nbsp;
-  <a href="#citation"><b>BibTeX</b></a> &nbsp;|&nbsp;
-  <a href="https://artrl.ai/"><b>Homepage</b></a>
-</p>
-
-<p align="center">
   <b>Keep agentic RL climbing after fixed task pools saturate.</b><br>
   An asynchronous task-evolution SDK you can plug into any RL training loop in a few lines of Python.
 </p>
