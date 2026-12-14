@@ -233,6 +233,7 @@ def cli_author(
     session_dir.mkdir(parents=True, exist_ok=True)
     (session_dir / "prompt.txt").write_text(prompt)
     t0 = time.time()
+    returncode = None
     try:
         proc = subprocess.run(
             cmd,
@@ -243,6 +244,7 @@ def cli_author(
             cwd=session_dir,
             env={k: v for k, v in os.environ.items() if k != "WANDB_API_KEY"},
         )
+        returncode = proc.returncode
         raw = proc.stdout if proc.returncode == 0 else ""
         if proc.returncode:
             (session_dir / "stderr.log").write_text(proc.stderr)
@@ -254,7 +256,7 @@ def cli_author(
         print(f"{backend} timed out after {timeout}s", file=sys.stderr)
         raw = ""
     (session_dir / "response.json").write_text(raw)
-    meta = {"seconds": round(time.time() - t0, 1)}
+    meta = {"seconds": round(time.time() - t0, 1), "returncode": returncode}
     text = raw
     if backend == "claude":
         try:
@@ -403,14 +405,22 @@ class Author:
         b = self.state["batches"] = self.state["batches"] + 1
         session = self.dir / "sessions" / f"{b:05d}"
         if self.args.author in ("claude", "codex", "calibrated", "trace"):
-            cands, meta = cli_author(
-                self.args.author,
-                items,
-                session,
-                self.args.model,
-                self.args.timeout,
-                self.args.cli,
-            )
+            call = (self.args.author, items, session)
+            rest = (self.args.timeout, self.args.cli)
+            cands, meta = cli_author(*call, self.args.model, *rest)
+            if self.args.model and meta.get("returncode"):
+                # The pinned model may have been retired: if the CLI's default
+                # model answers instead, keep using the default from now on.
+                retry, retry_meta = cli_author(*call, None, *rest)
+                if retry_meta.get("returncode") == 0:
+                    print(
+                        f"[author] WARNING: --model {self.args.model} failed and the "
+                        "CLI default model worked; using the default from now on",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    self.args.model = None
+                    cands, meta = retry, retry_meta
         else:
             cands, meta = rule_author(items, self.rng), {}
         accepted = []

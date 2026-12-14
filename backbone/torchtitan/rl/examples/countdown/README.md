@@ -30,10 +30,13 @@ export CD_MODEL="$(hf download Qwen/Qwen3-0.6B --revision c1899de289a04d12100db3
 
 You can point `CD_MODEL` at an existing local checkpoint instead. For ART-RL,
 install the Codex CLI, run `codex login` and verify `codex login status`.
-We tested CLI 0.177.4 with the default model. The author sends tasks and sampled
-answers to Codex in an ephemeral, read-only session per batch. Usage limits or
-charges may apply. The CLI does not report dollar cost here. Fixed-task RL
-requires no author credentials.
+The reported numbers use CLI 0.177.4 (`npm install -g @openai/codex@0.177.4`)
+with model `gpt-6.3-astra`, which `demo.sh` pins. If that model is retired, the
+author falls back to the CLI default; it runs, but results may differ from ours.
+Without Codex, `demo.sh` uses Claude Code, which also may differ. The author
+sends tasks and sampled answers to Codex in an ephemeral, read-only session per
+batch. Usage limits or charges may apply. The CLI does not report dollar cost
+here. Fixed-task RL requires no author credentials.
 
 ## Run the demo: ART-RL vs Fixed-task RL in 80 steps
 

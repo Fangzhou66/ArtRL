@@ -138,6 +138,8 @@ CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
   backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
 ```
 
+These numbers use Codex (`gpt-6.3-astra`) as the author; without Codex the demo uses Claude Code, which may differ.
+
 Setup, per-seed results and the full curriculum are in the
 [Countdown README](backbone/torchtitan/rl/examples/countdown/README.md).
 

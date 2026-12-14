@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 
@@ -287,3 +288,27 @@ def test_trace_cli_reads_rollouts_and_memory_not_validation(cli, tmp_path, monke
         "trace", [item], tmp_path / "author/sessions/00001", None, 60, cli
     )
     assert chosen["task"]["target"] == 17 and item["past"][0]["target"] == 30
+
+
+def test_author_falls_back_to_cli_default_model(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_cli_author(backend, items, session, model, timeout, cli):
+        calls.append(model)
+        return {}, {"returncode": 1 if model else 0}
+
+    monkeypatch.setattr(author, "cli_author", fake_cli_author)
+    args = argparse.Namespace(
+        root=tmp_path,
+        author="trace",
+        model="retired-model",
+        timeout=1,
+        cli="codex",
+        seed=0,
+    )
+    a = author.Author(args)
+    a.run_batch([])
+    a.run_batch([])
+    # one failed pinned call, one retry on the default, then the default only
+    assert calls == ["retired-model", None, None]
+    assert args.model is None
