@@ -1,6 +1,33 @@
 <h1 align="center">ArtRL: <ins>A</ins>daptively <ins>R</ins>ewriting <ins>T</ins>asks Online for Agentic <ins>RL</ins></h1>
 
 <p align="center">
+  <a href="https://yichuan-w.github.io/">Yichuan Wang</a><sup>1,2,*</sup>,
+  <a href="https://zhifei.li/">Zhifei Li</a><sup>3,*</sup>,
+  <a href="https://github.com/Fangzhou66">Fangzhou Zhao</a><sup>1,*</sup>,
+  <a href="https://jiachengzhuml.github.io/">Jiacheng Zhu</a><sup>2</sup>,
+  <a href="https://shuhuayu.github.io/">Shuhua Yu</a><sup>2</sup>,
+  <a href="https://github.com/tianyu-l">Tianyu Liu</a><sup>2</sup>,
+  <a href="https://github.com/dcci">Davide Italiano</a><sup>2</sup>,<br>
+  <a href="https://www.cs.princeton.edu/~ravian/">Ravi Netravali</a><sup>3</sup>,
+  <a href="https://tridao.me/">Tri Dao</a><sup>3</sup>,
+  <a href="https://people.eecs.berkeley.edu/~alexdimakis/">Alex Dimakis</a><sup>1</sup>,
+  <a href="https://people.eecs.berkeley.edu/~istoica/">Ion Stoica</a><sup>1</sup>,
+  <a href="https://people.eecs.berkeley.edu/~matei/">Matei Zaharia</a><sup>1</sup>,
+  <a href="https://people.eecs.berkeley.edu/~jegonzal/">Joseph E. Gonzalez</a><sup>1</sup>
+</p>
+
+<p align="center">
+  <sup>1</sup>UC Berkeley &middot; <sup>2</sup>Meta Superintelligence Labs &middot; <sup>3</sup>Princeton University &middot; <sup>*</sup>Equal contribution
+</p>
+
+<p align="center">
+  <a href="https://artrl.ai/assets/ArtRL.pdf"><b>Paper</b></a> &nbsp;|&nbsp;
+  <a href="https://github.com/facebookresearch/ArtRL"><b>Code</b></a> &nbsp;|&nbsp;
+  <a href="#citation"><b>BibTeX</b></a> &nbsp;|&nbsp;
+  <a href="https://artrl.ai/"><b>Homepage</b></a>
+</p>
+
+<p align="center">
   <b>Keep agentic RL climbing after fixed task pools saturate.</b><br>
   An asynchronous task-evolution SDK you can plug into any RL training loop in a few lines of Python.
 </p>
