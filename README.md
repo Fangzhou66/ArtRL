@@ -51,9 +51,9 @@
   </picture>
 </p>
 
-- **Smaller models punch up:** On Terminal-Bench 2.1, 9B (`40.2%`) beats 35B Fixed RL (`39.6%`) and surpasses 15K-task Tmax-9B (`26.5%`) using just 1,235 seeds.
-- **Pushes the capability ceiling:** Fixed RL plateaus early; online rewrites keep expanding pass@5 and pass@32 to solve genuinely harder tasks.
-- **Transfers cleanly with zero wait:** Gains hold on new domains (`93.9%` AIME 2025) and unseen harnesses (`+5` to `+11` pts), with `0%` reward hacks on Impossible-LiveCodeBench and no step-time overhead.
+- **Smaller models beat larger tiers:** On Terminal-Bench 2.1, 9B (`40.2%`) passes 35B Fixed RL (`39.6%`) and beats 15K-task Tmax-9B (`26.5%`) using just 1,235 seeds.
+- **Raises the ceiling, not just pass@1:** Fixed RL plateaus as tasks saturate; online rewrites keep expanding pass@5 and pass@32 so the agent solves harder tasks.
+- **Transfers cleanly with zero overhead:** Gains carry to unseen domains (`93.9%` AIME 2025) and harnesses (`+5` to `+11` pts), cut attempted reward hacks in half (`0%` success), and add no step-time overhead.
 
 ## How It Works
 
@@ -100,7 +100,7 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 ### 2. Runnable Examples
 
-- **SWE-bench Pro on Tinker ($0 free tier):** Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.4%** to **46.9%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
+- **SWE-bench Pro on Tinker ($0 free tier):** Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
 
   ```bash
   uv pip install -e ".[swe,evolve]"
