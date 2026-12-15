@@ -22,7 +22,7 @@ touching their targets. Records that already finished retain their status.
     finalize_interrupted_traces.py [--except-task <task> ...]  (TRL_BASE set)
 
 --task / --except-task scope the walk to some tasks: when each task has a loop
-process of its own (evolve_ondella.py --task), a task whose process is still
+process of its own (reproduce_loop.py --task), a task whose process is still
 alive must not be touched, its auth links included.
 """
 

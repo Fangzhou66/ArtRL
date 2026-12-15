@@ -55,8 +55,14 @@ def test_easier_target_names_the_band_and_the_bias(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "spec,n,band",
-    [("6-7", 12, (6, 7)), ("6-7", 8, (4, 5)), ("6-7", 16, (8, 9)), ("3-5", 12, (3, 5)),
-     ("3-5", 4, (1, 2)), ("1-11", 2, (1, 1))],
+    [
+        ("6-7", 12, (6, 7)),
+        ("6-7", 8, (4, 5)),
+        ("6-7", 16, (8, 9)),
+        ("3-5", 12, (3, 5)),
+        ("3-5", 4, (1, 2)),
+        ("1-11", 2, (1, 1)),
+    ],
 )
 def test_target_band_scales_to_the_group(monkeypatch, spec, n, band) -> None:
     monkeypatch.setenv("EVOLVE_EASIER_TARGET", spec)
@@ -75,7 +81,7 @@ def test_target_band_rejects_a_malformed_band(monkeypatch, spec) -> None:
 import json  # noqa: E402
 
 import evolve_codex as ec  # noqa: E402
-import evolve_ondella as od  # noqa: E402
+import reproduce_loop as od  # noqa: E402
 import test_blind_verifier as tb  # noqa: E402
 import test_evolve_lineage as tl  # noqa: E402
 from tmax import rollout_record  # noqa: E402
@@ -86,8 +92,14 @@ def _group(root, group: int, rev: int, rewards) -> None:
     for i, reward in enumerate(rewards):
         rollout_record.write_record(
             r.rollout_record("tw_a", group, i),
-            {"task": "tw_a", "rev": rev, "run": tl.RUN, "group": group, "rollout": i,
-             "reward": reward},
+            {
+                "task": "tw_a",
+                "rev": rev,
+                "run": tl.RUN,
+                "group": group,
+                "rollout": i,
+                "reward": reward,
+            },
             [{"turn": 1, "keystrokes": ["ls\n"], "output": ""}],
         )
 
@@ -101,10 +113,12 @@ def _capture_context(monkeypatch) -> list:
     def wrapped(rewrite, signal, **kw):
         ctx = rewrite.traces / "context.json"
         mixed = rewrite.traces / "last-mixed" / "instruction.md"
-        seen.append({
-            "context": json.loads(ctx.read_text()) if ctx.exists() else None,
-            "last_mixed": mixed.read_text() if mixed.exists() else None,
-        })
+        seen.append(
+            {
+                "context": json.loads(ctx.read_text()) if ctx.exists() else None,
+                "last_mixed": mixed.read_text() if mixed.exists() else None,
+            }
+        )
         return stub(rewrite, signal, **kw)
 
     monkeypatch.setattr(od.fb, "process_one", wrapped)
@@ -113,7 +127,9 @@ def _capture_context(monkeypatch) -> list:
 
 def _handle(root, group: int, rev: int, *, fold: bool = True) -> dict:
     tl._signal(root, group=group, rev=rev)
-    h = od.handle(root, od._replay_signal(root, f"{tl.RUN}/tw_a--g{group}"), declared={})
+    h = od.handle(
+        root, od._replay_signal(root, f"{tl.RUN}/tw_a--g{group}"), declared={}
+    )
     assert h["status"] == "accepted"
     if fold:
         od.fold(root, [h])
@@ -121,7 +137,9 @@ def _handle(root, group: int, rev: int, *, fold: bool = True) -> dict:
 
 
 @pytest.mark.parametrize("flag", [False, True])
-def test_context_names_the_last_mixed_revision_and_the_prediction(tmp_path, monkeypatch, flag):
+def test_context_names_the_last_mixed_revision_and_the_prediction(
+    tmp_path, monkeypatch, flag
+):
     root = tl._root(tmp_path, monkeypatch)
     monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
     if flag:
@@ -140,14 +158,28 @@ def test_context_names_the_last_mixed_revision_and_the_prediction(tmp_path, monk
     assert first == {"context": None, "last_mixed": None}
     assert second["last_mixed"] == (task.rev(0) / "instruction.md").read_text()
     assert second["context"] == {
-        "last_mixed": {"rev": 0, "run": tl.RUN, "group": 6, "solved": 1, "total": 2,
-                       "instruction": "traces/last-mixed/instruction.md"},
-        "prediction": {"rev": 1, "expected": "1 of 2", "run": tl.RUN, "group": 8,
-                       "solved": 2, "total": 2},
+        "last_mixed": {
+            "rev": 0,
+            "run": tl.RUN,
+            "group": 6,
+            "solved": 1,
+            "total": 2,
+            "instruction": "traces/last-mixed/instruction.md",
+        },
+        "prediction": {
+            "rev": 1,
+            "expected": "1 of 2",
+            "run": tl.RUN,
+            "group": 8,
+            "solved": 2,
+            "total": 2,
+        },
     }
 
 
-def test_context_without_a_mixed_group_or_a_prediction_is_not_written(tmp_path, monkeypatch):
+def test_context_without_a_mixed_group_or_a_prediction_is_not_written(
+    tmp_path, monkeypatch
+):
     root = tl._root(tmp_path, monkeypatch)
     monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
     monkeypatch.setenv("EVOLVE_REWRITE_CONTEXT", "1")
@@ -188,10 +220,22 @@ def _author_prompt(tmp_path, monkeypatch, job, context=None) -> str:
 
 
 CONTEXT = {
-    "last_mixed": {"rev": 2, "run": "r", "group": 9, "solved": 5, "total": 12,
-                   "instruction": "traces/last-mixed/instruction.md"},
-    "prediction": {"rev": 4, "expected": "6 of 12", "run": "r", "group": 11,
-                   "solved": 1, "total": 12},
+    "last_mixed": {
+        "rev": 2,
+        "run": "r",
+        "group": 9,
+        "solved": 5,
+        "total": 12,
+        "instruction": "traces/last-mixed/instruction.md",
+    },
+    "prediction": {
+        "rev": 4,
+        "expected": "6 of 12",
+        "run": "r",
+        "group": 11,
+        "solved": 1,
+        "total": 12,
+    },
 }
 
 
@@ -228,10 +272,17 @@ def test_rewrite_context_tolerates_a_missing_or_broken_file(tmp_path) -> None:
 
 @pytest.mark.parametrize(
     "text,expected",
-    [('expected: "4 of 12"', "4 of 12"), ('- `expected: "4 of 12"`', "4 of 12"),
-     ("## Prediction\n\nExpected: 3 of 12\n", "3 of 12"), ("expected:  5  of  8", "5 of 8"),
-     ("I expect 4 of 12 to pass.", None), ('expected: "about half"', None),
-     ('expected: "13 of 12"', None), ('the expected: "4 of 12" line', None), ("", None)],
+    [
+        ('expected: "4 of 12"', "4 of 12"),
+        ('- `expected: "4 of 12"`', "4 of 12"),
+        ("## Prediction\n\nExpected: 3 of 12\n", "3 of 12"),
+        ("expected:  5  of  8", "5 of 8"),
+        ("I expect 4 of 12 to pass.", None),
+        ('expected: "about half"', None),
+        ('expected: "13 of 12"', None),
+        ('the expected: "4 of 12" line', None),
+        ("", None),
+    ],
 )
 def test_harder_expected_takes_only_the_line(text, expected) -> None:
     assert so.harder_expected(text) == expected
@@ -266,7 +317,9 @@ def _hardening_author(monkeypatch, first: str, repaired: str | None, edit_task=F
 
 
 @pytest.mark.parametrize("blind", [True, False])
-def test_harder_prompt_without_the_flag_keeps_the_half_aim(tmp_path, monkeypatch, blind):
+def test_harder_prompt_without_the_flag_keeps_the_half_aim(
+    tmp_path, monkeypatch, blind
+):
     rw = tb._rewrite(tmp_path, monkeypatch)
     sessions = []
     tb._wire(monkeypatch, sessions, [])
@@ -291,7 +344,9 @@ def test_harder_target_replaces_the_half_aim(tmp_path, monkeypatch, blind):
     seen = _hardening_author(monkeypatch, 'Plan.\n\nexpected: "4 of 12"\n', None)
     out = ec.evolve_agentic(rw, dict(tb.SEED), "harder")
     assert ec._HALF_AIM not in seen[0]
-    assert "Aim for a task the next group of 12 attempts solves 3 to 5 times." in seen[0]
+    assert (
+        "Aim for a task the next group of 12 attempts solves 3 to 5 times." in seen[0]
+    )
     assert "238 of the\n349" in seen[0] and "220 of those 238" in seen[0]
     assert ec._MODEST_AIM not in seen[0]
     assert "Aim for 3 to 5 of 12 solved in the next group" in seen[0]
@@ -336,8 +391,10 @@ def test_a_prediction_still_missing_or_a_repair_that_edits_discards(
     tb._wire(monkeypatch, sessions, [])
     _harder_traces(rw)
     _hardening_author(
-        monkeypatch, "about half\n",
-        'expected: "4 of 12"\n' if edit_task else "still about half\n", edit_task,
+        monkeypatch,
+        "about half\n",
+        'expected: "4 of 12"\n' if edit_task else "still about half\n",
+        edit_task,
     )
     error, match = (
         (RuntimeError, "harder expected repair changed task files")
@@ -356,7 +413,9 @@ def test_a_recorded_harder_expected_is_the_prediction(tmp_path) -> None:
     rw = task.rewrite("harder", "20261031-000000Z")
     rw.path.mkdir(parents=True)
     rw.meta.write_text(
-        json.dumps({"status": "accepted", "result_rev": 2, "harder_expected": "5 of 12"})
+        json.dumps(
+            {"status": "accepted", "result_rev": 2, "harder_expected": "5 of 12"}
+        )
     )
     assert od._prediction_for(task, 2) == (5, 12)
 
@@ -400,10 +459,18 @@ def test_slot_order_never_leaves_a_slot_idle_for_a_missing_direction() -> None:
     easier = [s for s in BATCH if s.sid.startswith("e")]
     harder = [s for s in BATCH if s.sid.startswith("h")]
     assert _names(od.slot_order(easier, 5, running_harder=0, workers=10, frac=1.0)) == [
-        "e1", "e2", "e3"]
+        "e1",
+        "e2",
+        "e3",
+    ]
     assert _names(od.slot_order(harder, 5, running_harder=9, workers=10, frac=0.2)) == [
-        "h1", "h2", "h3"]
-    assert _names(od.slot_order(BATCH, 6, running_harder=0, workers=10, frac=0.0)) == _names(BATCH)
+        "h1",
+        "h2",
+        "h3",
+    ]
+    assert _names(
+        od.slot_order(BATCH, 6, running_harder=0, workers=10, frac=0.0)
+    ) == _names(BATCH)
 
 
 def test_slot_order_share_is_not_rounded_up_by_float_error() -> None:
@@ -413,7 +480,9 @@ def test_slot_order_share_is_not_rounded_up_by_float_error() -> None:
     assert got == [f"h{i}" for i in range(7)] + ["e1", "e2", "e3"]
 
 
-@pytest.mark.parametrize("value,frac", [("", None), ("0.6", 0.6), ("1", 1.0), ("0", 0.0)])
+@pytest.mark.parametrize(
+    "value,frac", [("", None), ("0.6", 0.6), ("1", 1.0), ("0", 0.0)]
+)
 def test_harder_slot_frac_reads_the_env(monkeypatch, value, frac) -> None:
     monkeypatch.setenv("EVOLVE_HARDER_SLOT_FRAC", value)
     assert od.harder_slot_frac() == frac

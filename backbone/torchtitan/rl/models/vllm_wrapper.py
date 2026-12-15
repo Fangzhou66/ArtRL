@@ -18,6 +18,9 @@ from functools import partial
 
 import torch
 import torch.distributed as dist
+from backbone.torchtitan.rl.models.attention import VLLMAttentionWrapper
+from backbone.torchtitan.rl.models.gdn_vllm_unified import VLLMGatedDeltaNetCore
+from backbone.torchtitan.rl.models.vllm_registry import InferenceParallelismConfig
 from torch.distributed.tensor import DTensor, Replicate, Shard
 
 from torchtitan.components.checkpoint import CheckpointManager
@@ -30,9 +33,6 @@ from torchtitan.config import (
 )
 from torchtitan.distributed.parallel_dims import ParallelDims
 from torchtitan.distributed.utils import is_in_batch_invariant_mode
-from backbone.torchtitan.rl.models.attention import VLLMAttentionWrapper
-from backbone.torchtitan.rl.models.gdn_vllm_unified import VLLMGatedDeltaNetCore
-from backbone.torchtitan.rl.models.vllm_registry import InferenceParallelismConfig
 from torchtitan.protocols.model_spec import ModelSpec
 from torchtitan.protocols.module import Module
 from vllm.compilation.decorators import support_torch_compile
@@ -65,6 +65,7 @@ def maybe_regional_compile(model: torch.nn.Module) -> int:
                 compiled += 1
     logger.info("generator regional compile: %d feed-forward/norm modules", compiled)
     return compiled
+
 
 # NOTE: Monkeypatch vLLM's weak_ref_tensor to handle DTensor
 # This is because piecewise CUDA-graph capture calls weak_ref_tensor()
@@ -171,10 +172,7 @@ def _set_inference_core_sharding(model_config, *, tp: int) -> None:
 
     import spmd_types as spmd
 
-    from torchtitan.models.common.decoder_sharding import (
-        dense_activation_placement,
-        dense_param_placement,
-    )
+    from torchtitan.models.common.decoder_sharding import dense_activation_placement
     from torchtitan.protocols.sharding import LocalMapConfig, ShardingConfig
 
     act = dense_activation_placement(tp=spmd.S(2))

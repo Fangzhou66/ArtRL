@@ -17,7 +17,7 @@ agent harness, and every rollouter.
 | harnesses a tmax rollout may use | `tmax.harnesses` | `HarnessSpec`, `HARNESSES`, `resolve_harness` |
 | on-disk contract between trainer and loop | `tmax.layout` ([`tmax/LAYOUT.md`](../tmax/LAYOUT.md)) | `Root`, `Run`, `Evolution`, `MixDir`, `RewriteDir` |
 | evolution flow a trainer reads each step | `tmax.evolution_metrics` | `StepObserver`, `EvolutionMetrics`, `step_metrics` |
-| the CLI agent that runs a rewrite session (`EVOLVE_AGENT`) | `evolve/rewriter_agent.py`; the registry is `evolve_codex.REWRITER_AGENTS` | `RewriterAgent` (satisfied by `evolve_codex.CodexAgent` and `ClaudeCodeAgent`; add one with `evolve_codex.register_rewriter_agent`) |
+| the CLI agent that runs an Improver session (`EVOLVE_AGENT`) | `evolve/rewriter_agent.py`; the registry is `evolve_codex.REWRITER_AGENTS` | `RewriterAgent` (satisfied by `evolve_codex.CodexAgent` and `ClaudeCodeAgent`; add one with `evolve_codex.register_rewriter_agent`) |
 
 ## Which way imports run
 

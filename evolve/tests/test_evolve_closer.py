@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 from tmax import layout
 
@@ -38,7 +38,11 @@ def test_a_rewrite_finishing_during_a_fold_is_collected_and_its_slot_refilled(
         tl._add_task(root, tid)
     before = root.mix.live_version()[0]
     for group, (tid, created) in enumerate(
-        (("tw_a", "20260904-190000Z"), ("tw_b", "20260904-180000Z"), ("tw_c", "20260904-170000Z")),
+        (
+            ("tw_a", "20260904-190000Z"),
+            ("tw_b", "20260904-180000Z"),
+            ("tw_c", "20260904-170000Z"),
+        ),
         start=7,
     ):
         tl._signal(root, task=tid, group=group, created=created)
@@ -68,8 +72,15 @@ def test_a_rewrite_finishing_during_a_fold_is_collected_and_its_slot_refilled(
     assert (r["handled"], r["accepted"]) == (3, 3), r
     # tw_a alone, then tw_b and tw_c, queued behind it, in one version.
     assert [v for v, _ in root.mix.versions() if v > before] == [before + 1, before + 2]
-    live = {json.loads(l)["label"]: json.loads(l) for l in root.mix.live.read_text().splitlines()}
-    assert {t: live[t]["metadata"]["rev"] for t in live} == {"tw_a": 1, "tw_b": 1, "tw_c": 1}
+    live = {
+        json.loads(l)["label"]: json.loads(l)
+        for l in root.mix.live.read_text().splitlines()
+    }
+    assert {t: live[t]["metadata"]["rev"] for t in live} == {
+        "tw_a": 1,
+        "tw_b": 1,
+        "tw_c": 1,
+    }
     assert [line["outcome"] for line in tl._ledger(root)] == ["handled"] * 3
 
 

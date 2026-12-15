@@ -64,7 +64,7 @@ advantages and the batch keeps its size.
 
 ### 2. The loop picks it up
 
-The loop is `evolve/evolve_ondella.py`. A round decides what to handle:
+The loop is `evolve/reproduce_loop.py`. A round decides what to handle:
 
 1. Every signal under `runs/*/signals/` with no line in
    `evolution/ledger.jsonl`. The ledger is the loop's only memory, so anything
@@ -256,7 +256,7 @@ reserve. This seam requires the instruction, solution and verifier to agree,
 so failures here are handled as bounded repair attempts.
 
 Two static guards then run on a rewrite that passed everything above
-(`evolve_ondella.py::_guard_rejection`). Either turns it into `rejected`, with
+(`reproduce_loop.py::_guard_rejection`). Either turns it into `rejected`, with
 the guard's name as the `stage` in `rewrite.json` and on the ledger line, and
 the details in `reason`:
 
@@ -615,7 +615,7 @@ under "Offline evolution of a signal subset".
 | file | what to read it for |
 |---|---|
 | [`rollouter.py`](../backbone/torchtitan/tmax/rollouter.py) `_maybe_emit_evolution_signal` | the trainer's whole involvement: when a signal is written and what it carries |
-| [`evolve/evolve_ondella.py`](../evolve/evolve_ondella.py) | the loop: discover, choose, open the working directory, fold, write the ledger |
+| [`evolve/reproduce_loop.py`](../evolve/reproduce_loop.py) | the loop: discover, choose, open the working directory, fold, write the ledger |
 | [`evolve/feedback_loop.py`](../evolve/feedback_loop.py) | one task end to end in `process_one`; the gates in `revalidate` |
 | [`evolve/evolve_codex.py`](../evolve/evolve_codex.py) | how the author session is started, how the blind-verifier split works, how sessions are recorded |
 | [`evolve/agents/task_evolution.md`](../evolve/agents/task_evolution.md) | the author agent's role and rules, as the prompt it reads |

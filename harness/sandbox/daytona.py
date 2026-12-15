@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import shlex
+import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -897,6 +898,61 @@ def _pool_options() -> dict[str, Any]:
     return {"connection_pool_maxsize": value or None}
 
 
+def _tcp_reachable(host: str, port: int, timeout: float = 0.25) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def resolve_daytona_credentials(
+    *,
+    api_key: str | None = None,
+    api_url: str | None = None,
+    state_dir: Path | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Resolve Daytona / open-daytona credentials.
+
+    Explicit env vars (``DAYTONA_API_KEY`` / ``DAYTONA_API_URL``) always win.
+    When neither is set, checks for a running local ``open-daytona`` pool
+    (``~/.local/share/open-daytona/pool.json`` + ``token``) on 127.0.0.1.
+    """
+    env_key = api_key or _API_KEY_OVERRIDE or _getenv(*DaytonaSandbox.api_key_env)
+    env_url = api_url or _getenv(*DaytonaSandbox.api_url_env) or None
+    if env_key:
+        return env_key, env_url, "env"
+    if env_url:
+        return None, env_url, "env"
+
+    candidate_dirs: list[Path] = []
+    if state_dir is not None:
+        candidate_dirs.append(Path(state_dir))
+    else:
+        env_state = os.environ.get("OPEN_DAYTONA_STATE", "").strip()
+        if env_state:
+            candidate_dirs.append(Path(env_state).expanduser())
+        xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
+        if xdg_data:
+            candidate_dirs.append(Path(xdg_data).expanduser() / "open-daytona")
+        candidate_dirs.append(Path.home() / ".local" / "share" / "open-daytona")
+
+    for sdir in candidate_dirs:
+        pool_file = sdir / "pool.json"
+        token_file = sdir / "token"
+        if not (pool_file.is_file() and token_file.is_file()):
+            continue
+        try:
+            pool = json.loads(pool_file.read_text(encoding="utf-8"))
+            token = token_file.read_text(encoding="utf-8").strip()
+            port = int(pool.get("port") or 8790)
+        except (OSError, ValueError, TypeError):
+            continue
+        if token and port > 0 and _tcp_reachable("127.0.0.1", port):
+            return token, f"http://127.0.0.1:{port}/api", "open-daytona"
+    return None, None, None
+
+
 async def _get_shared_client(
     *, api_key: str | None, api_url, target, own_target: str | None = None
 ):
@@ -909,8 +965,21 @@ async def _get_shared_client(
     from daytona import AsyncDaytona, DaytonaConfig  # type: ignore
 
     if not api_key:
+        resolved_key, resolved_url, source = resolve_daytona_credentials(
+            api_url=api_url
+        )
+        api_key = resolved_key
+        if resolved_url and not api_url:
+            api_url = resolved_url
+        if source == "open-daytona":
+            logger.info(
+                "[daytona] using running local open-daytona pool at %s", api_url
+            )
+    if not api_key:
         raise RuntimeError(
-            "DAYTONA_API_KEY is not set; required for the daytona sandbox backend."
+            "DAYTONA_API_KEY is not set and no running local open-daytona pool was "
+            "found. Start local sandboxes with `pip install open-daytona && "
+            "open-daytona up`, or export DAYTONA_API_KEY (and optional DAYTONA_API_URL)."
         )
     if _SHARED_CLIENT_LOCK is None:
         _SHARED_CLIENT_LOCK = asyncio.Lock()

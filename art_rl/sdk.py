@@ -4,9 +4,9 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Lightweight, torch-free Python SDK for plugging ART-RL into any RL loop.
+"""Lightweight, torch-free Python SDK for plugging ArtRL into any RL loop.
 
-ART-RL decouples the RL trainer from the asynchronous task-rewriting loop
+ArtRL decouples the RL trainer and sampler from the asynchronous Improver loop
 through files under a single experiment root (see ``tmax/LAYOUT.md``):
 
 - ``pool.sample(n)`` hot-reloads the latest published mix (``data/mix/live.jsonl``)
@@ -14,9 +14,10 @@ through files under a single experiment root (see ``tmax/LAYOUT.md``):
 - ``pool.report(task, rewards=..., traces=...)`` checks whether a rollout group
   is all-pass (``harder``) or all-fail (``easier``), writes rollout records under
   ``runs/<run>/rollouts/``, and atomically emits a signal JSON under
-  ``runs/<run>/signals/`` for ``art-rl evolve --root <dir>`` to consume.
+  ``runs/<run>/signals/`` for ``art-rl evolve --root <dir>`` (the async Improver)
+  to consume.
 
-Works with any RL framework (TorchTitan, Tinker, veRL, TRL, OpenRLHF, or a
+Works with any RL framework (TorchTitan, Tinker, SkyRL, veRL, TRL, OpenRLHF, or a
 custom loop) with zero GPU or PyTorch dependencies.
 """
 
@@ -25,8 +26,9 @@ from __future__ import annotations
 import json
 import os
 import random
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from tmax import layout, rollout_record
 
@@ -152,7 +154,7 @@ class ArtRL:
         """Open an existing experiment root, or initialize one from ``seed_tasks``.
 
         Args:
-            root: Experiment root directory (``$TRL_BASE``).
+            root: Experiment root directory (``$ART_RL_ROOT``).
             seed_tasks: JSONL path or sequence of task dicts used to create
                 ``v0001`` if ``root`` has not been initialized yet.
             sources: Optional corpus directories to symlink under ``data/sources/``.
@@ -270,6 +272,47 @@ class ArtRL:
         self._live_sig = sig
         return True
 
+    def get(self, task_id: str, *, reload: bool = False) -> dict[str, Any] | None:
+        """Return the current row matching ``task_id``, optionally reloading first."""
+        if reload:
+            self.reload()
+        for row in self._tasks:
+            row_id = row.get("label") or row.get("task_id") or row.get("id")
+            if row_id is not None and str(row_id) == task_id:
+                return dict(row)
+        return None
+
+    def sync(
+        self,
+        tasks: Sequence[str | Mapping[str, Any]],
+        *,
+        reload: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Hot-reload ``data/mix/live.jsonl`` and return latest rows for ``tasks``.
+
+        External trainers keeping their own batch/DataLoader order can pass their
+        current task dicts or IDs to pick up rewritten revisions in place.
+        """
+        if reload:
+            self.reload()
+        by_id: dict[str, dict[str, Any]] = {}
+        for row in self._tasks:
+            row_id = row.get("label") or row.get("task_id") or row.get("id")
+            if row_id is not None:
+                by_id[str(row_id)] = row
+        out: list[dict[str, Any]] = []
+        for item in tasks:
+            tid, _, _ = _task_id_and_rev(item)
+            if tid in by_id:
+                out.append(dict(by_id[tid]))
+            elif isinstance(item, Mapping):
+                out.append(dict(item))
+            else:
+                raise KeyError(
+                    f"task {tid!r} not found in live mix {self.root.mix.live}"
+                )
+        return out
+
     def sample(self, n: int, *, reload: bool = True) -> list[dict[str, Any]]:
         """Sample ``n`` tasks from the live pool, hot-reloading first by default.
 
@@ -301,12 +344,17 @@ class ArtRL:
         traces: Sequence[Any] | None = None,
         group: int | None = None,
         agent: str = "custom",
+        infra_failed: Sequence[bool] | None = None,
+        statuses: Sequence[str] | None = None,
     ) -> Path | None:
         """Report a rollout group's rewards (and optional traces) for one task.
 
         Mixed groups carry gradient and emit no rewrite signal (returns ``None``).
         All-pass groups emit a ``harder`` signal; all-fail groups emit an
-        ``easier`` signal under ``runs/<run>/signals/``.
+        ``easier`` signal under ``runs/<run>/signals/``. Attempts marked
+        ``infra_failed=True`` (or status ``"error"`` / ``"infra_failed"``) are
+        excluded from difficulty scoring so container crashes never emit fake
+        ``easier`` signals.
 
         Args:
             task: Task dict returned by ``sample()`` or task ID string.
@@ -314,9 +362,11 @@ class ArtRL:
             traces: Optional per-attempt rollout traces (string or list of turn dicts).
             group: Optional integer group ID (monotonically assigned when omitted).
             agent: Harness/agent name stamped on rollout record headers.
+            infra_failed: Optional per-attempt boolean flags excluding crashed attempts.
+            statuses: Optional per-attempt status strings (e.g. ``"completed"``, ``"error"``).
 
         Returns:
-            Path to the written signal JSON, or ``None`` if the group is mixed.
+            Path to the written signal JSON, or ``None`` if the group is mixed or unscored.
         """
         if not rewards:
             raise ValueError("rewards must be non-empty")
@@ -324,9 +374,30 @@ class ArtRL:
             raise ValueError(
                 f"len(traces) ({len(traces)}) must equal len(rewards) ({len(rewards)})"
             )
+        if infra_failed is not None and len(infra_failed) != len(rewards):
+            raise ValueError(
+                f"len(infra_failed) ({len(infra_failed)}) must equal len(rewards) ({len(rewards)})"
+            )
+        if statuses is not None and len(statuses) != len(rewards):
+            raise ValueError(
+                f"len(statuses) ({len(statuses)}) must equal len(rewards) ({len(rewards)})"
+            )
         task_id, rev, version = _task_id_and_rev(task)
-        total = len(rewards)
-        solved = sum(1 for r in rewards if float(r) > self.reward_threshold)
+        failed_flags = [
+            bool(infra_failed[i])
+            if infra_failed is not None
+            else (
+                str(statuses[i]).lower() in ("error", "infra_failed")
+                if statuses is not None
+                else False
+            )
+            for i in range(len(rewards))
+        ]
+        scored_rewards = [r for r, failed in zip(rewards, failed_flags) if not failed]
+        if not scored_rewards:
+            return None
+        total = len(scored_rewards)
+        solved = sum(1 for r in scored_rewards if float(r) > self.reward_threshold)
         rate = solved / total
 
         if rate >= self.harder_ratio:
@@ -345,9 +416,16 @@ class ArtRL:
         attempt_paths: list[str] = []
         if traces is not None:
             now = layout.stamp()
-            for idx, (reward, trace) in enumerate(zip(rewards, traces)):
+            for idx, (reward, trace, failed) in enumerate(
+                zip(rewards, traces, failed_flags)
+            ):
                 rec_path = self.run.rollout_record(task_id, group_id, idx)
                 turns = _normalize_turns(trace)
+                status = (
+                    str(statuses[idx])
+                    if statuses is not None
+                    else ("error" if failed else "completed")
+                )
                 header = {
                     "task": task_id,
                     "rev": rev,
@@ -356,12 +434,12 @@ class ArtRL:
                     "group": group_id,
                     "rollout": idx,
                     "reward": float(reward),
-                    "status": "completed",
-                    "finish_reason": "submit",
-                    "submitted": True,
+                    "status": status,
+                    "finish_reason": "error" if failed else "submit",
+                    "submitted": not failed,
                     "format_errors": 0,
-                    "infra_failed": False,
-                    "error": "",
+                    "infra_failed": failed,
+                    "error": "infra_failed" if failed else "",
                     "turns": len(turns),
                     "started": now,
                     "agent": agent,

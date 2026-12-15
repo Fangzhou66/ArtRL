@@ -29,7 +29,14 @@ if [ -z "$AUTHOR_CLI" ]; then
     exit 1
   fi
 fi
-echo "ART-RL task author: $AUTHOR_CLI"
+# Pin the Codex model the README results were reproduced with (CLI 0.177.4's
+# default then). If it is retired, the author falls back to the CLI default.
+if [ "$AUTHOR_CLI" = codex ]; then
+  AUTHOR_MODEL=${AUTHOR_MODEL-gpt-6.3-astra}
+else
+  AUTHOR_MODEL=${AUTHOR_MODEL-}
+fi
+echo "ART-RL task author: $AUTHOR_CLI${AUTHOR_MODEL:+ (model $AUTHOR_MODEL)}"
 DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$DIR/../../../../.."
 PY=${PY:-python}
@@ -47,7 +54,7 @@ run_fixed() {
 run_art() {
   WANDB_RUN_NAME="$WANDB_RUN_GROUP-art" RL_GPUS="${ART_GPUS:-$RL_GPUS}" \
     "$DIR/run.sh" "$ROOT/art" artrl --author trace --cli "$AUTHOR_CLI" --parallel 4 --batch 8 \
-    --poll 0.5 --flush-seconds 1 --max-rewrites 16
+    --poll 0.5 --flush-seconds 1 --max-rewrites 16 ${AUTHOR_MODEL:+--model "$AUTHOR_MODEL"}
 }
 if [ -n "${ART_GPUS:-}" ]; then
   run_fixed &

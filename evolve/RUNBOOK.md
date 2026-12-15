@@ -202,7 +202,7 @@ overran the agent budget after every restart — which is why it was halved.
 
 ## Online evolution
 
-The loop runs `evolve_ondella.py` from the checkout its profile names, as a systemd
+The loop runs `reproduce_loop.py` from the checkout its profile names, as a systemd
 user unit called `evolve-<root>`: the basename of `TRL_BASE` plus 8 hex digits of its
 resolved path (`tmax/runbook/unit_name.sh`), so two roots that share a basename never share a unit. A user unit rather than a
 nohup'd process: nohup'd processes are SIGKILLed with the ssh session on <train-host>.
@@ -320,10 +320,10 @@ cd <checkout> && git fetch origin && git checkout <branch>
 # while the loop is stopped (an agreed moment), or over a forked root.
 TRL_PROFILE=example TRL_BASE=$TRL_BASE SYNTH_ENV_FILE=<env file> TT_DAYTONA_CPU=1 \
   TT_DAYTONA_MEM_GB=2 TT_DAYTONA_DISK_GB=2 bash -c '. $EVO/evolve_env.sh &&
-  "$PY" $EVO/evolve_ondella.py --signal <run>/<task>--g<N>'
+  "$PY" $EVO/reproduce_loop.py --signal <run>/<task>--g<N>'
 ```
 
-`evolve_ondella.py --signal <run>/<task>--g<N>` replays one handled signal (take the
+`reproduce_loop.py --signal <run>/<task>--g<N>` replays one handled signal (take the
 ids from the ledger's newest `handled` lines of that direction), which implies `--dry`;
 check first that the checkout has no tracked file differing from HEAD. Each harder replay costs one Codex
 session and a few sandboxes, so keep n small. The results are the rewrite directories
@@ -448,7 +448,7 @@ heartbeat is 90 s old. Afterwards check the process is genuinely new:
 
 ```bash
 systemctl --user show evolve-<root> -p MainPID -p ActiveEnterTimestamp
-pat=evolve_ondella; pgrep -cf "${pat}\.py"   # must be 1; a plain pgrep -f counts
+pat=reproduce_loop; pgrep -cf "${pat}\.py"   # must be 1; a plain pgrep -f counts
                                             # your own ssh command line too
 ```
 

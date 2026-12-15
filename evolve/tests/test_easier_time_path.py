@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od  # noqa: E402
+import reproduce_loop as od  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_evolve_lineage as tl  # noqa: E402
 import test_evolve_time_budget as tb  # noqa: E402
@@ -35,7 +35,9 @@ def test_flag_off_still_drops_the_timed_out_easier_signal(tmp_path, monkeypatch)
     assert tb._by_signal(root)[sid]["reason"] == "time_budget"
 
 
-def test_flag_on_rewrites_the_timed_out_easier_signal_with_its_profile(tmp_path, monkeypatch):
+def test_flag_on_rewrites_the_timed_out_easier_signal_with_its_profile(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("EVOLVE_EASIER_TIME_PATH", "1")
     root = tl._root(tmp_path, monkeypatch)
     seen = tl._stub(monkeypatch, status="kept")
@@ -54,7 +56,9 @@ def test_flag_on_leaves_other_signals_without_a_time_path(tmp_path, monkeypatch)
     seen = tl._stub(monkeypatch, status="kept")
     tl._signal(root, direction="easier", n=12, records=tb._records(3))
     od.run_round(root, workers=1)
-    assert [h["job"] for h in seen] == ["easier"] and "time_path" not in seen[0]["signal"]
+    assert [h["job"] for h in seen] == ["easier"] and "time_path" not in seen[0][
+        "signal"
+    ]
 
 
 def _traces(tmp_path: Path, reward: float) -> SimpleNamespace:
@@ -62,14 +66,22 @@ def _traces(tmp_path: Path, reward: float) -> SimpleNamespace:
     traces.mkdir(parents=True)
     for i in range(12):
         (traces / f"attempt-{i:02d}.jsonl").write_text(
-            json.dumps({"reward": reward, "finish_reason": "hit_time_budget"}) + "\n"
-            + json.dumps({"turn": 1, "keystrokes": "ls", "output": ""}) + "\n")
+            json.dumps({"reward": reward, "finish_reason": "hit_time_budget"})
+            + "\n"
+            + json.dumps({"turn": 1, "keystrokes": "ls", "output": ""})
+            + "\n"
+        )
     return SimpleNamespace(traces=traces)
 
 
 def test_only_a_flagged_easier_prompt_with_a_time_path_changes(tmp_path, monkeypatch):
     monkeypatch.setenv("EVOLVE_REWRITER", "opus_short")
-    for f in ("EVOLVE_EASIER_TIME_PATH", "EVOLVE_EASIER_WEAK_GUARD", "EVOLVE_NO_HISTORY", "EVOLVE_HIER_MEMORY"):
+    for f in (
+        "EVOLVE_EASIER_TIME_PATH",
+        "EVOLVE_EASIER_WEAK_GUARD",
+        "EVOLVE_NO_HISTORY",
+        "EVOLVE_HIER_MEMORY",
+    ):
         monkeypatch.delenv(f, raising=False)
     easier, harder = _traces(tmp_path / "e", 0.0), _traces(tmp_path / "h", 1.0)
     plain = {"solve_sh": "", "test_state_py": ""}
@@ -81,6 +93,8 @@ def test_only_a_flagged_easier_prompt_with_a_time_path_changes(tmp_path, monkeyp
     monkeypatch.setenv("EVOLVE_EASIER_TIME_PATH", "1")
     on = v2._job_prompt(easier, dict(timed), "easier", 0, 12, 600, FMAP)
     assert v2._job_prompt(easier, dict(plain), "easier", 0, 12, 600, FMAP) == base
-    assert v2._job_prompt(harder, dict(timed), "harder", 12, 12, 600, FMAP) == harder_off
+    assert (
+        v2._job_prompt(harder, dict(timed), "harder", 12, 12, 600, FMAP) == harder_off
+    )
     assert on.replace(v2._TIME_PATH.format(detail=timed["_time_path"]), "") == base
     assert "THE STUDENT RUNS OUT OF TIME" in on

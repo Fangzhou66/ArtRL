@@ -19,6 +19,8 @@ import logging
 import os
 from dataclasses import dataclass, field
 
+from harness.generation import SamplingConfig
+
 from torchtitan.components.loss import ChunkedLossWrapper
 from torchtitan.components.optimizer import default_adamw, OptimizersContainer
 from torchtitan.config import DebugConfig, TrainingConfig
@@ -37,7 +39,6 @@ from backbone.torchtitan.rl.losses import (
 from backbone.torchtitan.rl.renderer import RendererConfig
 from backbone.torchtitan.tmax.data import TMaxDataset
 from backbone.torchtitan.tmax.rollouter import TMaxRollouter
-from harness.generation import SamplingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -301,26 +302,10 @@ def _tmax_rollouter() -> TMaxRollouter.Config:
         eval_shadow_grade_timeouts=(
             os.environ.get("SWE_EVAL_SHADOW_GRADE_TIMEOUTS", "0") == "1"
         ),
-        grade_unsubmitted=(
-            os.environ.get("TMAX_GRADE_UNSUBMITTED_TRAIN", "0") == "1"
-        ),
+        grade_unsubmitted=(os.environ.get("TMAX_GRADE_UNSUBMITTED_TRAIN", "0") == "1"),
         eval_context_notice=os.environ.get("SWE_EVAL_CONTEXT_NOTICE", "0") == "1",
         eval_grade_unsubmitted=(
             os.environ.get("SWE_EVAL_GRADE_UNSUBMITTED", "1") == "1"
-        ),
-        length_penalty=os.environ.get("SWE_LENGTH_PENALTY", "0") == "1",
-        length_penalty_max=float(os.environ.get("SWE_LENGTH_PENALTY_MAX", "0.1")),
-        length_penalty_deadzone=float(
-            os.environ.get("SWE_LENGTH_PENALTY_DEADZONE", "0.3")
-        ),
-        length_penalty_saturate=float(
-            os.environ.get("SWE_LENGTH_PENALTY_SATURATE", "1.0")
-        ),
-        length_penalty_exponent=float(
-            os.environ.get("SWE_LENGTH_PENALTY_EXPONENT", "1.5")
-        ),
-        length_penalty_min_pass_rate=float(
-            os.environ.get("SWE_LENGTH_PENALTY_MIN_PASS_RATE", "0.5")
         ),
     )
 

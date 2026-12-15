@@ -84,43 +84,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from renderers import Message, Renderer
-
-from backbone.torchtitan.rl.environment import TokenEnv
-from tmax import harbor_env, layout, rollout_record
-from backbone.torchtitan.tmax.data import (
-    is_reinserted,
-    TMaxDataset,
-    TMaxSample,
-)
-from backbone.torchtitan.tmax.env import TMaxEnv
-from tmax.grading import (
-    capture_net_state,
-    capture_start_state,
-    ctrf_pass_fraction,
-    grade_separate,
-    separate_collect_budget_sec,
-    grade_tmax,
-    harness_disk_fault,
-    read_ctrf_report,
-    seed_workspace,
-)
-from tmax.harnesses import (
-    DEFAULT_HARNESS,
-    HarnessSpec,
-    resolve_harness,
-)
-from tmax.integrity_baseline import capture_baseline
-from backbone.torchtitan.tmax.rubric import RewardTMax, TMAX_REWARD_KEY
-from tmax.self_destruct import (
-    last_turn_commands,
-    match_self_destruct,
-)
 from harness import (
     AgentTask,
     AnthropicAdapter,
     boot_agent_sandbox,
     CapturedTurn,
+    controller_profile as _profile,
     get_agent,
     Sandbox,
     SandboxIssue,
@@ -128,7 +97,25 @@ from harness import (
     SandboxLogContext,
 )
 from harness.agents.spec import FORMAT_ERROR_CATEGORIES
-from harness import controller_profile as _profile
+
+from renderers import Message, Renderer
+from tmax import harbor_env, layout, rollout_record
+from tmax.grading import (
+    capture_net_state,
+    capture_start_state,
+    ctrf_pass_fraction,
+    grade_separate,
+    grade_tmax,
+    harness_disk_fault,
+    read_ctrf_report,
+    seed_workspace,
+    separate_collect_budget_sec,
+)
+from tmax.harnesses import DEFAULT_HARNESS, HarnessSpec, resolve_harness
+from tmax.integrity_baseline import capture_baseline
+from tmax.self_destruct import last_turn_commands, match_self_destruct
+
+from backbone.torchtitan.rl.environment import TokenEnv
 from backbone.torchtitan.rl.observability import metrics as m
 from backbone.torchtitan.rl.rollout.advantage import AdvantageEstimator
 from backbone.torchtitan.rl.rollout.rollouter import Rollouter, sample_seed
@@ -142,6 +129,9 @@ from backbone.torchtitan.rl.rollout.types import (
 )
 from backbone.torchtitan.rl.rubrics import Rubric
 from backbone.torchtitan.rl.types import RolloutTurnID
+from backbone.torchtitan.tmax.data import is_reinserted, TMaxDataset, TMaxSample
+from backbone.torchtitan.tmax.env import TMaxEnv
+from backbone.torchtitan.tmax.rubric import RewardTMax, TMAX_REWARD_KEY
 
 if TYPE_CHECKING:
     # Type-only: importing the generator module pulls in vLLM at import time.
@@ -348,9 +338,7 @@ def _agent_stage_platform_reason(error: str) -> str | None:
         return "platform_api"
     if _SANDBOX_GONE_FAILURE.search(error):
         return "sandbox_gone"
-    if _UNFREEZE_SEND_FAILURE.search(error) and not _TMUX_CONNECTION_GONE.search(
-        error
-    ):
+    if _UNFREEZE_SEND_FAILURE.search(error) and not _TMUX_CONNECTION_GONE.search(error):
         return "unfreeze_send"
     return None
 
@@ -416,7 +404,9 @@ def _memory_death_evidence(
                 f">= {_MEMORY_NEAR_LIMIT:.0%} of {limit}"
             )
     for turn in captured[-2:]:
-        messages = turn.messages[-1:] if turn.messages_are_full_prompt else turn.messages
+        messages = (
+            turn.messages[-1:] if turn.messages_are_full_prompt else turn.messages
+        )
         hit = _MEMORY_MARKS.search(_message_text(list(messages)))
         if hit is not None:
             return f"observation: {hit.group(0)}"
@@ -497,9 +487,13 @@ def _platform_mask_metrics(rollouts: list[Rollout]) -> list[m.Metric]:
     ]
     masked = [f.get("platform_mask") for f in failures]
     return [
-        m.Metric("rollout/platform_mask_count", m.Sum(sum(r is not None for r in masked))),
+        m.Metric(
+            "rollout/platform_mask_count", m.Sum(sum(r is not None for r in masked))
+        ),
         *(
-            m.Metric(f"rollout/platform_mask_{reason}_count", m.Sum(masked.count(reason)))
+            m.Metric(
+                f"rollout/platform_mask_{reason}_count", m.Sum(masked.count(reason))
+            )
             for reason in _PLATFORM_MASK_REASONS
         ),
         m.Metric(
@@ -511,6 +505,8 @@ def _platform_mask_metrics(rollouts: list[Rollout]) -> list[m.Metric]:
             m.Sum(sum("heavy_command" in f for f in failures)),
         ),
     ]
+
+
 # A rewritten revision whose sandbox never builds (a Dockerfile `RUN curl` that
 # GitHub refuses, a package that no longer exists) fails every group at setup
 # and so never earns a signal; after this many consecutive such groups for one
@@ -639,15 +635,20 @@ _NET_PROBE_TARGETS = os.environ.get(
     "TT_SANDBOX_NET_PROBE_TARGETS", "pypi.org,github.com,huggingface.co"
 ).split(",")
 _NET_PROBE_SEC = int(os.environ.get("TT_SANDBOX_NET_PROBE_SEC", "20"))
-_NET_PROBE_SCRIPT = r"""
+_NET_PROBE_SCRIPT = (
+    r"""
 ms() { date +%s%N 2>/dev/null | cut -c1-13 || date +%s000; }
 for h in __TARGETS__; do
   t0=$(ms)
   if command -v getent >/dev/null 2>&1; then getent hosts "$h" >/dev/null 2>&1 && d=ok || d=fail
-  elif command -v python3 >/dev/null 2>&1; then python3 -c "import socket,sys; socket.gethostbyname(sys.argv[1])" "$h" >/dev/null 2>&1 && d=ok || d=fail
+  elif command -v python3 >/dev/null 2>&1; then python3 -c """
+    + r""""import socket,sys; socket.gethostbyname(sys.argv[1])" "$h" >/dev/null 2>&1 && d=ok || d=fail"""
+    + r"""
   else d=notool; fi
   t1=$(ms)
-  if command -v curl >/dev/null 2>&1; then c=$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "https://$h/" 2>/dev/null); [ -n "$c" ] || c=err
+  if command -v curl >/dev/null 2>&1; then """
+    + r"""c=$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "https://$h/" 2>/dev/null); [ -n "$c" ] || c=err"""
+    + r"""
   elif command -v wget >/dev/null 2>&1; then wget -q --spider -T 5 "https://$h/" >/dev/null 2>&1 && c=ok || c=err
   elif command -v python3 >/dev/null 2>&1; then c=$(python3 -c "import urllib.request,sys
 try:
@@ -658,8 +659,10 @@ except Exception as e:
   t2=$(ms)
   echo "$h dns=$d dns_ms=$((t1-t0)) http=$c http_ms=$((t2-t1))"
 done
-if command -v ping >/dev/null 2>&1; then ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo "icmp=ok" || echo "icmp=fail"; else echo "icmp=notool"; fi
+if command -v ping >/dev/null 2>&1; then """
+    + r"""ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo "icmp=ok" || echo "icmp=fail"; else echo "icmp=notool"; fi
 """
+)
 
 
 async def _net_probe(sandbox) -> dict:
@@ -671,7 +674,9 @@ async def _net_probe(sandbox) -> dict:
     t0 = time.monotonic()
     out: dict = {"secs": 0.0, "targets": {}}
     try:
-        code, stdout, stderr = await sandbox.exec(script, user="root", timeout=_NET_PROBE_SEC)
+        code, stdout, stderr = await sandbox.exec(
+            script, user="root", timeout=_NET_PROBE_SEC
+        )
     except Exception as e:  # noqa: BLE001 -- the record carries the failure
         out["error"] = f"{type(e).__name__}: {e}"[:200]
         out["secs"] = round(time.monotonic() - t0, 1)
@@ -700,9 +705,11 @@ async def _net_probe(sandbox) -> dict:
 # isn't); memory is the cgroup's lifetime peak (page cache included) plus its
 # OOM-kill count. Recorded only; never affects reward. TT_SANDBOX_RESOURCE_PROBE=0 turns it off.
 _RESOURCE_PROBE_SEC = int(os.environ.get("TT_SANDBOX_RESOURCE_PROBE_SEC", "15"))
-_RESOURCE_PROBE_SCRIPT = r"""
+_RESOURCE_PROBE_SCRIPT = (
+    r"""
 df -B1 -P / 2>/dev/null | awk 'NR==2 {print "disk_used=" $3; print "disk_total=" $2}'
-for f in memory.peak memory.max memory.current memory/memory.max_usage_in_bytes memory/memory.limit_in_bytes memory/memory.usage_in_bytes; do
+for f in memory.peak memory.max memory.current memory/memory.max_usage_in_bytes """
+    + r"""memory/memory.limit_in_bytes memory/memory.usage_in_bytes; do
   [ -r "/sys/fs/cgroup/$f" ] && echo "cg_$(basename $f)=$(cat /sys/fs/cgroup/$f)"
 done
 awk '$1 == "oom_kill" {print "cg_oom_kill=" $2}' /sys/fs/cgroup/memory.events 2>/dev/null
@@ -710,6 +717,7 @@ awk '$1 == "inactive_file" {print "cg_inactive_file=" $2}' /sys/fs/cgroup/memory
 awk '$1 == "total_inactive_file" {print "cg_total_inactive_file=" $2}' /sys/fs/cgroup/memory/memory.stat 2>/dev/null
 exit 0
 """
+)
 
 
 async def _resource_probe(sandbox) -> dict:
@@ -848,7 +856,9 @@ def _verifier_network_metrics(rollouts: list[Rollout]) -> list[m.Metric]:
     ``scored``: the failure was scored as is because the agent had changed
     the sandbox's network config."""
     outcomes = [
-        ((rollout.diagnostics.get("verifier") or {}).get("network") or {}).get("outcome")
+        ((rollout.diagnostics.get("verifier") or {}).get("network") or {}).get(
+            "outcome"
+        )
         for rollout in rollouts
     ]
     unscored = [
@@ -877,7 +887,8 @@ def _verifier_disk_metrics(rollouts: list[Rollout]) -> list[m.Metric]:
     ``gate_skipped``: prestage or warm-up steps the free-space gate left to
     test.sh (``all`` counts once)."""
     disks = [
-        (rollout.diagnostics.get("verifier") or {}).get("disk") or {} for rollout in rollouts
+        (rollout.diagnostics.get("verifier") or {}).get("disk") or {}
+        for rollout in rollouts
     ]
     unscored = [
         (rollout.diagnostics.get("failure") or {}).get("reason") == "verifier_disk"
@@ -1096,7 +1107,9 @@ def _format_breakdown_metrics(
         out.append(
             m.Metric(
                 "rollout/confirm_declined_frac",
-                m.Mean(sum(b.get("confirm_declines", 0) > 0 for b in asked) / len(asked)),
+                m.Mean(
+                    sum(b.get("confirm_declines", 0) > 0 for b in asked) / len(asked)
+                ),
             )
         )
     return out
@@ -1228,13 +1241,6 @@ _ENTRYPOINT_SETTLE_SEC = 2.0
 _ENTRYPOINT_LOG = "/tmp/.titan_entrypoint.log"
 
 
-# SWE_SYNC_WAIT_FOR_REWRITES=1: the next training group is drawn only after
-# every evolution signal this run wrote has a ledger line, i.e. the evolve loop
-# has finished (and published) or declined every rewrite this run asked for.
-# Earlier runs in the same root never hold it back. With
-# one active group (slots release after the weight pull) this makes a step
-# rollout -> train -> sync -> rewrites done -> next rollout.
-_SYNC_WAIT_FOR_REWRITES = os.environ.get("SWE_SYNC_WAIT_FOR_REWRITES", "0") == "1"
 # Write each rollout record from a worker thread instead of the event loop (see
 # _write_rollout_record). Same file, same bytes. On by default (it cuts event-loop
 # lag and attempt wall time); =0 writes on the loop.
@@ -1270,66 +1276,6 @@ async def _compact_when_done(coro):
     if _COMPACT_FINISHED:
         _compact_turns(result[0])
     return result
-_SYNC_REWRITE_TIMEOUT_SEC = float(
-    os.environ.get("SWE_SYNC_REWRITE_TIMEOUT_SEC", "14400")
-)
-
-
-def _pending_signals(root: layout.Root, run_name: str) -> list[str]:
-    """Signal ids of run ``run_name`` (every scheduled attempt of it: the launcher
-    suffixes each attempt's directory with ``--attempt-...``) that the evolve
-    loop has not written a ledger line for yet."""
-    base = run_name.split("--attempt-")[0]
-    signals = {
-        f"{run.name}/{path.stem}"
-        for run in root.run_dirs()
-        if run.name.split("--attempt-")[0] == base and run.signals.is_dir()
-        for path in run.signals.glob("*.json")
-    }
-    if not signals:
-        return []
-    ledger = root.evolution.ledger
-    seen = set()
-    if ledger.is_file():
-        for line in ledger.read_text(encoding="utf-8").splitlines():
-            try:
-                seen.add(json.loads(line).get("signal"))
-            except ValueError:
-                continue
-    return sorted(signals - seen)
-
-
-def _wait_for_rewrites() -> bool:
-    """Block until no signal is pending; True when it waited at all."""
-    root = layout.Root.from_env()
-    run = layout.Run.from_env()
-    if root is None or run is None:
-        return False
-    start = time.monotonic()
-    last_log = 0.0
-    blocked = False
-    while pending := _pending_signals(root, run.name):
-        waited = time.monotonic() - start
-        if waited > _SYNC_REWRITE_TIMEOUT_SEC:
-            logger.warning(
-                f"[tmax] sync: {len(pending)} rewrite(s) still pending after "
-                f"{waited:.0f}s (SWE_SYNC_REWRITE_TIMEOUT_SEC); drawing anyway: "
-                f"{pending[:3]}"
-            )
-            return True
-        if waited - last_log >= 300 or last_log == 0.0:
-            last_log = waited or 1e-9
-            logger.info(
-                f"[tmax] sync: next group waits for {len(pending)} rewrite(s) "
-                f"({waited:.0f}s so far): {pending[:3]}"
-            )
-        time.sleep(15)
-        blocked = True
-    if blocked:
-        logger.info(
-            f"[tmax] sync: rewrites done after {time.monotonic() - start:.0f}s"
-        )
-    return blocked
 
 
 _RUN_DIR_UNSET_LOGGED = False
@@ -1445,7 +1391,6 @@ def _write_rollout_record(
     ctrf: dict | None = None,
     format_breakdown: Mapping[str, int] | None = None,
     defer_write: bool = False,
-    student_try: bool = False,
 ) -> str | None | tuple[str, Callable[[], None]]:
     """Write one completed rollout as ``<task>/g<group>-r<idx>.jsonl``
     and return that path relative to the run, or None when nothing was written.
@@ -1463,8 +1408,7 @@ def _write_rollout_record(
     ``reward`` is the verifier's verdict before the rubric's shaping; ``turns``
     counts the turn lines that follow, one per adapter round trip. Validation
     groups (negative ids) go under ``validation_rollouts/``; training groups
-    go under ``rollouts/``; non_training student tries under ``student_tries/``.
-    Saving each completed validation attempt preserves
+    go under ``rollouts/``. Saving each completed validation attempt preserves
     its evidence if the process exits before the controller writes its report.
     ``SWE_ROLLOUT_RECORDS=0`` switches the file off. Best-effort: a failed write
     is a warning, never a failed rollout.
@@ -1475,9 +1419,7 @@ def _write_rollout_record(
     """
     if os.environ.get("SWE_ROLLOUT_RECORDS", "1") != "1":
         return None
-    path = run.rollout_record(
-        sample.instance_id, group_id, rollout_idx, student_try=student_try
-    )
+    path = run.rollout_record(sample.instance_id, group_id, rollout_idx)
     try:
         tokenizer = getattr(renderer, "tokenizer", None) or getattr(
             renderer, "_tokenizer", None
@@ -1619,16 +1561,8 @@ class _RolloutIssueGate:
         # Newest training group id this gate has been asked for (-1: none yet).
         self._newest_training_group = -1
 
-    def sibling_priority(
-        self, group_id: int, rollout_idx: int, *, non_training: bool = False
-    ) -> tuple[int, int, int]:
-        """A sibling's admission key. Training and validation siblings: by group id.
-        A non_training (student-try) sibling has training priority: it queues as a
-        training group arriving now would, after the training groups this gate has
-        already seen and ahead of later ones (tries among themselves in arrival order;
-        their negative ids grow more negative)."""
-        if non_training:
-            return (self._newest_training_group, -group_id, rollout_idx)
+    def sibling_priority(self, group_id: int, rollout_idx: int) -> tuple[int, int, int]:
+        """A sibling's admission key. Training and validation siblings: by group id."""
         if group_id >= 0:
             self._newest_training_group = max(self._newest_training_group, group_id)
         return (group_id, 0, rollout_idx)
@@ -1860,40 +1794,6 @@ class TMaxRollouter(Rollouter):
         """Show terminus's context-budget notices in validation. Off, a validation
         rollout sees no budget warning or status line; training keeps them."""
 
-        length_penalty: bool = False
-        """In-group length penalty on solved training rollouts (off by default).
-
-        A port of MiMo's ``compute_group_length_penalty`` (XiaomiMiMo/verl,
-        ``verl/utils/length_penalty.py``). In a training group whose solved fraction
-        exceeds ``length_penalty_min_pass_rate``, each solve's length is compared
-        with the median of the group's solves on two signals, turns and the
-        policy's own generated tokens (tool and terminal output excluded); the
-        larger relative excess ``(value - median) / median`` counts. Nothing is
-        taken below ``length_penalty_deadzone``; above it the penalty ramps
-        convexly (``max * t**exponent``) and reaches ``length_penalty_max`` at
-        ``length_penalty_saturate``. Failed rollouts and validation are never
-        shaped. All-solved groups are shaped too, so a task still solved at 90
-        turns by some siblings and 20 by others is pulled toward the short solves.
-
-        A solve is a full reward of 1; the penalty never exceeds 1 - a solve still
-        outranks every failure and still counts as solved (reward > 0).
-        """
-
-        length_penalty_max: float = 0.1
-        """Largest amount taken from a solve's reward (MiMo general: 0.1)."""
-
-        length_penalty_deadzone: float = 0.3
-        """Relative excess over the group median at or below which nothing is taken."""
-
-        length_penalty_saturate: float = 1.0
-        """Relative excess at which the full ``length_penalty_max`` is taken (2x median)."""
-
-        length_penalty_exponent: float = 1.5
-        """Convexity of the ramp between deadzone and saturate; must be >= 1."""
-
-        length_penalty_min_pass_rate: float = 0.5
-        """Skip a group unless its solved fraction is strictly greater than this."""
-
     def __init__(self, config: Config) -> None:
         # Before super(), which builds the datasets: a typo in a knob that changes
         # what reward means should fail on the spot, not behind a data error.
@@ -1911,16 +1811,6 @@ class TMaxRollouter(Rollouter):
             raise ValueError(
                 "evolution_easier_ratio must be in [0, evolution_harder_ratio)"
             )
-        if not 0 <= config.length_penalty_max < 1:
-            raise ValueError("length_penalty_max must be in [0, 1)")
-        if not 0 <= config.length_penalty_deadzone < config.length_penalty_saturate:
-            raise ValueError(
-                "length_penalty_deadzone must be in [0, length_penalty_saturate)"
-            )
-        if config.length_penalty_exponent < 1:
-            raise ValueError("length_penalty_exponent must be >= 1")
-        if not 0 <= config.length_penalty_min_pass_rate <= 1:
-            raise ValueError("length_penalty_min_pass_rate must be in [0, 1]")
         super().__init__(config)
         # Training and evaluation share Terminus unless a run explicitly selects
         # another scaffold with its corresponding action format.
@@ -1970,12 +1860,6 @@ class TMaxRollouter(Rollouter):
         self._evolution_harder_ratio = config.evolution_harder_ratio
         self._evolution_easier_ratio = config.evolution_easier_ratio
         self._evolution_min_scored = max(2, config.evolution_min_scored)
-        self._length_penalty = config.length_penalty
-        self._length_penalty_max = config.length_penalty_max
-        self._length_penalty_deadzone = config.length_penalty_deadzone
-        self._length_penalty_saturate = config.length_penalty_saturate
-        self._length_penalty_exponent = config.length_penalty_exponent
-        self._length_penalty_min_pass_rate = config.length_penalty_min_pass_rate
         # The CTRF read is one extra sandbox exec per graded rollout, and the Daytona
         # API rate limit is the throughput ceiling at high rollout concurrency -- so
         # it is opt-in for metrics, and mandatory when it feeds the reward.
@@ -2046,46 +1930,31 @@ class TMaxRollouter(Rollouter):
         group_size: int,
         sampling: "SamplingConfig",
         renderer: Renderer,
-        non_training: bool = False,
-        max_turns: int | None = None,
     ) -> RolloutGroup:
-        """Run + grade one prompt group of terminal-agent rollouts.
-
-        ``non_training`` (student tries; needs a negative ``group_id``): never
-        trained or reported as validation, yet run exactly as training runs --
-        training harness, budgets, turn cap, strict rules and scoring -- and
-        queued with training priority. ``max_turns`` overrides its turn cap.
-        """
-        if non_training and group_id >= 0:
-            raise ValueError("non_training rollouts need a negative group id")
-        if max_turns is not None and not non_training:
-            raise ValueError("max_turns overrides only non_training rollouts")
+        """Run + grade one prompt group of terminal-agent rollouts."""
         self._validate_row_agent(sample)
         adapter = await self._ensure_adapter(renderer)
 
         rollout_tasks = [
             asyncio.create_task(
-                _compact_when_done(self._run_agent_rollout(
-                    adapter=adapter,
-                    generate_fn=generate_fn,
-                    sample=sample,
-                    group_id=group_id,
-                    rollout_idx=i,
-                    # Match Rollouter: siblings need distinct request RNG seeds.
-                    sampling=(
-                        sampling
-                        if sampling.seed is None
-                        else replace(
-                            sampling, seed=sample_seed(sampling.seed, group_id, i)
-                        )
-                    ),
-                    renderer=renderer,
-                    **(
-                        {"non_training": True, "max_turns_override": max_turns}
-                        if non_training
-                        else {}
-                    ),
-                )),
+                _compact_when_done(
+                    self._run_agent_rollout(
+                        adapter=adapter,
+                        generate_fn=generate_fn,
+                        sample=sample,
+                        group_id=group_id,
+                        rollout_idx=i,
+                        # Match Rollouter: siblings need distinct request RNG seeds.
+                        sampling=(
+                            sampling
+                            if sampling.seed is None
+                            else replace(
+                                sampling, seed=sample_seed(sampling.seed, group_id, i)
+                            )
+                        ),
+                        renderer=renderer,
+                    )
+                ),
                 name=f"tmax_rollout_{group_id}_{i}",
             )
             for i in range(group_size)
@@ -2156,11 +2025,7 @@ class TMaxRollouter(Rollouter):
         ]
         if self._shadow_grade_unsubmitted:
             group_metrics += _shadow_grade_metrics(rollouts)
-        if (
-            getattr(self._train_dataset, "_reinsert_window", 0)
-            and group_id >= 0
-            and not non_training
-        ):
+        if getattr(self._train_dataset, "_reinsert_window", 0) and group_id >= 0:
             # Share of training groups that are hot-reload re-insertions.
             group_metrics.append(
                 m.Metric(
@@ -2168,7 +2033,7 @@ class TMaxRollouter(Rollouter):
                     m.Mean(1.0 if is_reinserted(sample) else 0.0),
                 )
             )
-        if self._eval_grade_unsubmitted and group_id < 0 and not non_training:
+        if self._eval_grade_unsubmitted and group_id < 0:
             group_metrics.append(_strict_reward_metric(rollouts))
         if self._read_ctrf:
             group_metrics += _ctrf_metrics(
@@ -2203,7 +2068,7 @@ class TMaxRollouter(Rollouter):
             rollout.reward_breakdown = output.reward_breakdown
         # Keyed by the harness the rollouts record having run (one per group).
         ran = {r.diagnostics.get("agent") for r in rollouts}
-        if group_id < 0 and not non_training and len(ran) == 1 and None not in ran:
+        if group_id < 0 and len(ran) == 1 and None not in ran:
             group_metrics += _harness_metrics(group_id, sample, ran.pop(), rollouts)
 
         # An infrastructure failure is not a verdict on the policy, so it must not
@@ -2229,9 +2094,6 @@ class TMaxRollouter(Rollouter):
                 f"{sum(infra_failed_flags)}/{len(infra_failed_flags)} "
                 f"unscored failures excluded from the advantage baseline"
             )
-
-        if group_id >= 0 and self._length_penalty:
-            group_metrics += self._apply_length_penalty(rollouts)
 
         # Group reward-shape metrics. With evolution_harder_ratio < 1, evolution
         # additionally hardens high-success mixed groups; these metrics retain
@@ -2320,51 +2182,6 @@ class TMaxRollouter(Rollouter):
         )
         return reward, ctrf
 
-    def _apply_length_penalty(self, rollouts: list[Rollout]) -> list[m.Metric]:
-        """Shape a training group's solves by length relative to the group median.
-
-        See ``Config.length_penalty``. Runs after the infra-failure NaN pass and
-        before the group metrics and the advantage, so both see shaped rewards.
-        """
-        scored = [rollout for rollout in rollouts if is_scored(rollout)]
-        solved = [rollout for rollout in scored if rollout.reward >= 1.0]
-        if not solved or len(solved) / len(scored) <= self._length_penalty_min_pass_rate:
-            return []
-        signals = [
-            (
-                float(len(rollout.turns)),
-                float(sum(len(turn.completion_token_ids) for turn in rollout.turns)),
-            )
-            for rollout in solved
-        ]
-        anchors = [statistics.median(values) for values in zip(*signals)]
-        span = self._length_penalty_saturate - self._length_penalty_deadzone
-        penalties = []
-        for rollout, values in zip(solved, signals, strict=True):
-            excess = max(
-                (
-                    max(0.0, (value - anchor) / anchor)
-                    for value, anchor in zip(values, anchors, strict=True)
-                    if anchor > 0
-                ),
-                default=0.0,
-            )
-            penalty = 0.0
-            if excess > self._length_penalty_deadzone:
-                t = min((excess - self._length_penalty_deadzone) / span, 1.0)
-                penalty = self._length_penalty_max * t**self._length_penalty_exponent
-            rollout.diagnostics["length_penalty"] = penalty
-            rollout.diagnostics["generated_tokens"] = int(values[1])
-            rollout.reward = 1.0 - penalty
-            penalties.append(penalty)
-        return [
-            m.Metric("rollout/length_penalty_mean", m.Mean.from_list(penalties)),
-            m.Metric(
-                "rollout/length_penalty_applied_frac",
-                m.Mean.from_list([float(p > 0) for p in penalties]),
-            ),
-        ]
-
     # Extra initial guard headroom for the sandbox-creation queue. After a restart
     # every rollout boots a sandbox at once and the creation queue runs tens of
     # minutes deep; without this most rollouts burn their entire guard in that
@@ -2415,12 +2232,6 @@ class TMaxRollouter(Rollouter):
         return max(int(declared), self._eval_timeout_sec)
 
     def get_training_sample(self) -> TMaxSample:
-        # Runs in a worker thread after the controller frees a group slot, so a
-        # wait here holds back only the next group's rollouts.
-        if _SYNC_WAIT_FOR_REWRITES and _wait_for_rewrites():
-            reload = getattr(self._train_dataset, "_maybe_reload", None)
-            if reload is not None:
-                reload(min_interval_sec=0.0)
         return super().get_training_sample()
 
     def training_sample_from_row(self, row: dict) -> TMaxSample:
@@ -2635,18 +2446,14 @@ class TMaxRollouter(Rollouter):
         if sample.agent:
             resolve_harness(sample.agent)
 
-    def _harness_for(
-        self, sample: TMaxSample, group_id: int, *, non_training: bool = False
-    ) -> HarnessSpec:
+    def _harness_for(self, sample: TMaxSample, group_id: int) -> HarnessSpec:
         """The harness a rollout of ``sample`` runs: the row's own ``agent``,
         else SWE_EVAL_AGENT for validation (negative group ids), else
-        TMAX_AGENT (training, and non_training student tries)."""
+        TMAX_AGENT (training)."""
         if sample.agent:
             return resolve_harness(sample.agent)
         return resolve_harness(
-            self._eval_agent_name
-            if group_id < 0 and not non_training
-            else self._agent_name
+            self._eval_agent_name if group_id < 0 else self._agent_name
         )
 
     async def _run_agent_rollout(
@@ -2659,8 +2466,6 @@ class TMaxRollouter(Rollouter):
         rollout_idx: int,
         sampling: "SamplingConfig",
         renderer: Renderer,
-        non_training: bool = False,
-        max_turns_override: int | None = None,
     ) -> tuple[Rollout, bool, int, str, _SandboxRolloutDiagnostics]:
         """Boot a sandbox, run the agent as root, grade the task in place.
 
@@ -2678,12 +2483,10 @@ class TMaxRollouter(Rollouter):
         rollout_id = RolloutTurnID(
             group_id=group_id, rollout_id=rollout_idx, turn_id=0
         ).to_string(include_turn=False)
-        harness = self._harness_for(sample, group_id, non_training=non_training)
+        harness = self._harness_for(sample, group_id)
         agent_name = harness.name
-        # Validation settings: negative ids, except non_training student tries,
-        # which run with every training setting. Training-only side effects
-        # (panes, reward shaping, signals) still key on group_id >= 0.
-        is_eval = group_id < 0 and not non_training
+        # Validation groups carry negative ids.
+        is_eval = group_id < 0
 
         status = RolloutStatus.ERROR
         reward = 0.0
@@ -2745,9 +2548,9 @@ class TMaxRollouter(Rollouter):
         # None keeps the harness default; -1 means no turn cap (time budget only).
         max_turns = None
         if is_eval and self._eval_max_turns:
-            max_turns = _UNCAPPED_TURNS if self._eval_max_turns < 0 else self._eval_max_turns
-        if max_turns_override is not None:
-            max_turns = max_turns_override
+            max_turns = (
+                _UNCAPPED_TURNS if self._eval_max_turns < 0 else self._eval_max_turns
+            )
         strict_opening = self._eval_strict_opening if is_eval else self._strict_opening
         violation_turn = 0
         started_at = time.monotonic()
@@ -2774,9 +2577,7 @@ class TMaxRollouter(Rollouter):
             and os.environ.get("TMAX_PANE_DUMP", "0") == "1"
         )
         await self._rollout_gate.acquire_sibling(
-            self._rollout_gate.sibling_priority(
-                group_id, rollout_idx, non_training=non_training
-            )
+            self._rollout_gate.sibling_priority(group_id, rollout_idx)
         )
         slot_at = time.monotonic()
         try:
@@ -2946,8 +2747,7 @@ class TMaxRollouter(Rollouter):
                                 max_context_tokens=max_context_tokens,
                                 max_turns=max_turns,
                                 strict_opening=strict_opening,
-                                context_notice=not is_eval
-                                or self._eval_context_notice,
+                                context_notice=not is_eval or self._eval_context_notice,
                                 format_streak_limit=(
                                     self._format_streak_limit if not is_eval else 0
                                 ),
@@ -2959,14 +2759,12 @@ class TMaxRollouter(Rollouter):
                         if (
                             _SCORE_AGENT_STAGE_FAILURES
                             and not is_eval
-                            and _agent_stage_platform_reason(
-                                f"{type(e).__name__}: {e}"
-                            )
+                            and _agent_stage_platform_reason(f"{type(e).__name__}: {e}")
                             in _DEATH_MASK_REASONS
                         ):
-                            resource_probe["agent_failure"] = (
-                                await _late_resource_probe(sandbox)
-                            )
+                            resource_probe[
+                                "agent_failure"
+                            ] = await _late_resource_probe(sandbox)
                         raise
                     timing["agent_secs"] = time.monotonic() - agent_at
                     timing["agent_exec_secs"] = (
@@ -3456,7 +3254,6 @@ class TMaxRollouter(Rollouter):
                 verifier=verifier,
                 ctrf=ctrf,
                 format_breakdown=format_breakdown,
-                **({"student_try": True} if non_training else {}),
             )
             if _RECORD_WRITE_OFF_LOOP and record is not None:
                 # Built on the loop (the tokenizer stays on one thread); the
@@ -3504,11 +3301,6 @@ class TMaxRollouter(Rollouter):
                     # Relative to the run directory, so the group-level signal
                     # can list its siblings' records; None when none was written.
                     "record": record,
-                    **(
-                        {"secs": round(time.monotonic() - started_at, 1)}
-                        if non_training
-                        else {}
-                    ),
                 },
             ),
             submitted,

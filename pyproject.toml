@@ -7,11 +7,24 @@
 # ---- All project specifications ---- #
 [project]
 name = "art-rl"
-description = "Terminal-agent RL with an evolving task set, on TorchTitan and Tinker backbones"
+description = "Terminal-agent RL with an online Improver over an evolving task set, on TorchTitan and Tinker backbones"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {file = "LICENSE"}
-keywords = ["pytorch", "reinforcement-learning", "agents", "terminal"]
+authors = [{name = "ArtRL Contributors"}]
+keywords = ["pytorch", "reinforcement-learning", "agents", "terminal", "rl"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: BSD License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
 version = "0.1.0"
 # Ultra-light, torch-free core so `uv pip install -e .` works on macOS and CPU Linux
 # in seconds. Full GPU cluster training deps stay isolated in tmax/runbook/pyproject.toml
@@ -46,11 +59,17 @@ tinker = [
     "aiohttp",
     "renderers @ git+https://github.com/PrimeIntellect-ai/renderers.git@2a7e77eb14dd2a1b26bafce580d17934d374faa2",
 ]
-# examples/math_tinker_free: the Tinker backbone plus Inkling's chat format and a math-answer checker.
+# examples/math_tinker_free & examples/sokoban_tinker: Tinker cloud RL + Inkling's chat format + math checker.
 math = [
     "art-rl[tinker]",
     "tml-renderers",
     "math-verify",
+]
+# examples/swe_tinker_free: Tinker cloud RL + Inkling's chat format + OpenDaytona SWE sandboxes.
+swe = [
+    "art-rl[tinker]",
+    "tml-renderers",
+    "daytona>=0.203.0,<1.0",
 ]
 dev = [
     "pre-commit",
@@ -61,13 +80,44 @@ dev = [
     "Flake8-pyproject",
     "pyrefly==0.45.1",
 ]
+# Core TorchTitan RL dependencies; Linux x86_64 GPU runtime wheels are guarded by PEP 508 markers so
+# `uv pip install -e ".[all]"` succeeds on macOS and CPU hosts as well.
+torchtitan = [
+    "torch",
+    "torchdata>=0.8.0",
+    "datasets>=3.6.0,<4.8.0",
+    "tensorboard",
+    "wandb",
+    "tyro>=1.0.5",
+    "tokenizers>=0.15.0",
+    "safetensors",
+    "einops",
+    "pillow",
+    "spmd-types==0.2.1",
+    "harbor==0.22.0",
+    "litellm",
+    "jinja2",
+    "pandas",
+    "pyarrow",
+    "pydantic",
+    "cloudpickle",
+    "vllm>=0.8; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "triton; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "flash-linear-attention; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "torchmonarch>=0.6.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+all = [
+    "art-rl[evolve,math,swe,dev,torchtitan]",
+]
 
 [project.scripts]
 art-rl = "art_rl.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/facebookresearch/ArtRL"
+Homepage = "https://artrl.ai/"
+Documentation = "https://github.com/facebookresearch/ArtRL/tree/main/docs"
 Repository = "https://github.com/facebookresearch/ArtRL"
+Changelog = "https://github.com/facebookresearch/ArtRL/blob/main/CHANGELOG.md"
 Issues = "https://github.com/facebookresearch/ArtRL/issues"
 
 [tool.codespell]
@@ -87,10 +137,11 @@ torchtitan = "backbone/torchtitan/core/torchtitan"
 
 [tool.setuptools.packages.find]
 where = [".", "backbone/torchtitan/core"]
-include = ["preparation*", "art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"]
-exclude = ["backbone.torchtitan.core*"]
+include = ["art_rl*", "backbone*", "evolve*", "harness*", "tmax*", "torchtitan*", "preparation*"]
+exclude = ["backbone.torchtitan.core*", "evolve.tests*", "tests*"]
 
 [tool.setuptools.package-data]
+art_rl = ["py.typed"]
 preparation = ["audit.txt", "audit.schema.json"]
 
 [tool.pytest.ini_options]

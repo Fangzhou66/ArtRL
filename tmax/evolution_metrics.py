@@ -99,16 +99,40 @@ __all__ = [
 
 SIGNAL_OUTCOMES = ("handled", "deferred", "superseded", "resolved", "dropped", "junk")
 REWRITE_OUTCOMES = (
-    "accepted_harder", "accepted_easier", "accepted_repair_spec", "kept", "rejected", "failed"
+    "accepted_harder",
+    "accepted_easier",
+    "accepted_repair_spec",
+    "kept",
+    "rejected",
+    "failed",
 )
 REWRITE_ROUTES = ("evolve", "simplify", "repair_spec", "invalid_signal")
 REPAIR_KEYS = ("rewrites", "fixes", "accepted_rewrites", "harder", "easier")
 # What a declared repair fixed; evolve_codex._read_repairs requires one per fix.
 REPAIR_KINDS = ("reward_hack", "hidden_requirement", "broken_setup", "other")
-REPAIR_COLUMNS = ("step", "task", "direction", "status", "kind", "defect", "evidence", "change")
+REPAIR_COLUMNS = (
+    "step",
+    "task",
+    "direction",
+    "status",
+    "kind",
+    "defect",
+    "evidence",
+    "change",
+)
 REWRITE_COLUMNS = (
-    "step", "task", "direction", "status", "stage", "revs", "before", "expected", "after",
-    "retained_skill", "change", "reason",
+    "step",
+    "task",
+    "direction",
+    "status",
+    "stage",
+    "revs",
+    "before",
+    "expected",
+    "after",
+    "retained_skill",
+    "change",
+    "reason",
 )
 # Each text cell is cut to this many characters: the table is uploaded whole.
 REPORT_CHARS = 600
@@ -122,7 +146,12 @@ REWRITE_REPORT_EVERY = 10
 RUNBOOK = Path(__file__).parent / "runbook/RUNBOOK.md"
 GLOSSARY_SECTION = "### Evolution charts in the training W&B run"
 GLOSSARY_COLUMNS = ("metric", "description")
-FLOW_KEYS = ("signals_issued", "signals_consumed", "rewrites_accepted", "rewrites_trained")
+FLOW_KEYS = (
+    "signals_issued",
+    "signals_consumed",
+    "rewrites_accepted",
+    "rewrites_trained",
+)
 DIRECTIONS = ("harder", "easier")
 # Merges the latency median looks back over: recent enough to move when the
 # loop speeds up or stalls, wide enough that one outlier does not set it.
@@ -140,10 +169,15 @@ def record_outcome(root: layout.Root, rewrite: layout.RewriteDir, meta: dict) ->
             "task": meta["task"],
             "direction": meta["job"],
             "status": meta["status"],
-            "route": meta.get("route") or (
-                "repair_spec" if meta.get("spec_repair") else
-                "invalid_signal" if meta.get("stage") == "invalid_signal" else
-                "simplify" if meta["job"] == "easier" else "evolve"
+            "route": meta.get("route")
+            or (
+                "repair_spec"
+                if meta.get("spec_repair")
+                else "invalid_signal"
+                if meta.get("stage") == "invalid_signal"
+                else "simplify"
+                if meta["job"] == "easier"
+                else "evolve"
             ),
             "stage": meta.get("stage"),
             "started": meta.get("started"),
@@ -186,7 +220,9 @@ def _parse_lines(raw: bytes, path: Path) -> list[tuple[bytes, dict]]:
         try:
             out.append((line, json.loads(line)))
         except ValueError:
-            logger.warning(f"evolution metrics: skipping unparsable line in {path}: {line[:200]!r}")
+            logger.warning(
+                f"evolution metrics: skipping unparsable line in {path}: {line[:200]!r}"
+            )
     return out
 
 
@@ -226,7 +262,9 @@ class _JsonlTail:
             return []
         with stream:
             st = os.fstat(stream.fileno())
-            if self.inode is not None and (st.st_ino != self.inode or st.st_size < self.offset):
+            if self.inode is not None and (
+                st.st_ino != self.inode or st.st_size < self.offset
+            ):
                 logger.warning(
                     f"evolution metrics: {self.path} was replaced or truncated "
                     f"(inode {self.inode} -> {st.st_ino}, size {st.st_size} < offset "
@@ -274,7 +312,8 @@ class StepObserver(Protocol):
     directly.
     """
 
-    def poll(self, *, step: int | None = None) -> dict[str, float]: ...
+    def poll(self, *, step: int | None = None) -> dict[str, float]:
+        ...
 
 
 class EvolutionMetrics:
@@ -297,7 +336,9 @@ class EvolutionMetrics:
         self.closed: dict[str, str] = {}
         self.rewrites: set[str] = set()
         self.outcomes: Counter[str] = Counter()
-        self.routes: dict[str, Counter[str]] = {route: Counter() for route in REWRITE_ROUTES}
+        self.routes: dict[str, Counter[str]] = {
+            route: Counter() for route in REWRITE_ROUTES
+        }
         self.latencies: list[int] = []
         self.accepted_signals: list[str] = []
         # Why rewrites ended where they did, and how long each took.
@@ -306,7 +347,9 @@ class EvolutionMetrics:
         # Flow counts at each logged step: None for all signals, else by
         # direction. Read back from the run, so a resumed trainer charts the
         # steps of the lifetimes before it too.
-        self.history: dict[int, dict[str | None, tuple[int, ...]]] = self._load_history()
+        self.history: dict[
+            int, dict[str | None, tuple[int, ...]]
+        ] = self._load_history()
         # The first step this process logs. An outcome already on disk by then
         # was accepted at a step this process cannot know (before the resume,
         # or by an earlier attempt), so it enters no latency and no report step.
@@ -369,7 +412,10 @@ class EvolutionMetrics:
                     )
                 )
             if event["event"] == "claimed":
-                keys = ((event.get("session_id"), event["group_id"]), (None, event["group_id"]))
+                keys = (
+                    (event.get("session_id"), event["group_id"]),
+                    (None, event["group_id"]),
+                )
                 for key in keys:
                     self.claimed_origin[key] = event["generator_policy_version"]
                 # Lineage written before claims carried their sample is skipped.
@@ -417,12 +463,16 @@ class EvolutionMetrics:
             if self._ours(signal):
                 self.closed[signal] = event["outcome"]
                 if event.get("stamp"):
-                    self.closed_at.setdefault(signal, layout.parse_stamp(event["stamp"]))
+                    self.closed_at.setdefault(
+                        signal, layout.parse_stamp(event["stamp"])
+                    )
 
     def _ours(self, signal: str) -> bool:
         """A signal id names the attempt directory that issued it."""
         name, slash, _ = signal.partition("/")
-        return bool(slash) and layout.Run(self.base.path.with_name(name)).base == self.base
+        return (
+            bool(slash) and layout.Run(self.base.path.with_name(name)).base == self.base
+        )
 
     def _poll_outcomes(self, step: int | None) -> None:
         events = []
@@ -445,25 +495,42 @@ class EvolutionMetrics:
                 for repair in event.get("repair") or []:
                     self.repairs[f"kind_{repair.get('kind')}"] += 1
                     self.repair_rows.append(
-                        [step, event["task"], event["direction"], status,
-                         *(repair.get(k) for k in REPAIR_COLUMNS[4:])]
+                        [
+                            step,
+                            event["task"],
+                            event["direction"],
+                            status,
+                            *(repair.get(k) for k in REPAIR_COLUMNS[4:]),
+                        ]
                     )
                 if status == "accepted":
                     self.repairs["accepted_rewrites"] += 1
-            self.stages[("failed" if status == "interrupted" else status, event.get("stage") or "none")] += 1
+            self.stages[
+                (
+                    "failed" if status == "interrupted" else status,
+                    event.get("stage") or "none",
+                )
+            ] += 1
             if event.get("started") and event.get("finished"):
                 try:
                     self.rewrite_secs.append(
-                        layout.parse_stamp(event["finished"]) - layout.parse_stamp(event["started"])
+                        layout.parse_stamp(event["finished"])
+                        - layout.parse_stamp(event["started"])
                     )
                 except (TypeError, ValueError):
                     pass
-            route = event.get("route") or ("simplify" if event["direction"] == "easier" else "evolve")
+            route = event.get("route") or (
+                "simplify" if event["direction"] == "easier" else "evolve"
+            )
             if route in self.routes:
                 self.routes[route]["attempted"] += 1
                 self.routes[route]["failed" if status == "interrupted" else status] += 1
             if status == "accepted":
-                outcome = "accepted_repair_spec" if route == "repair_spec" else f"accepted_{event['direction']}"
+                outcome = (
+                    "accepted_repair_spec"
+                    if route == "repair_spec"
+                    else f"accepted_{event['direction']}"
+                )
                 self.outcomes[outcome] += 1
                 self.accepted_signals.append(event.get("signal"))
                 origin = self.issued.get(event.get("signal"))
@@ -539,13 +606,19 @@ class EvolutionMetrics:
         flow = (
             len(self.issued),
             sum(closed.values()),
-            self.outcomes["accepted_harder"] + self.outcomes["accepted_easier"] + self.outcomes["accepted_repair_spec"],
+            self.outcomes["accepted_harder"]
+            + self.outcomes["accepted_easier"]
+            + self.outcomes["accepted_repair_spec"],
             len(self.train_latencies),
         )
         by_direction = {
             d: (
                 sum(v == d for v in self.signal_direction.values()),
-                sum(self.signal_direction[s] == d for s in self.closed if s in self.issued),
+                sum(
+                    self.signal_direction[s] == d
+                    for s in self.closed
+                    if s in self.issued
+                ),
                 sum(self.signal_direction.get(s) == d for s in self.accepted_signals),
                 sum(self.signal_direction.get(s) == d for s in self.trained_signals),
             )
@@ -568,14 +641,20 @@ class EvolutionMetrics:
                 },
             )
         values = {
-            **{f"evolution/flow/{k}": float(v) for k, v in zip(FLOW_KEYS, flow, strict=True)},
+            **{
+                f"evolution/flow/{k}": float(v)
+                for k, v in zip(FLOW_KEYS, flow, strict=True)
+            },
             **{f"evolution/signals/{o}": float(closed[o]) for o in SIGNAL_OUTCOMES},
             **{
                 f"evolution/rewrites/{o}": float(self.outcomes[o])
                 for o in REWRITE_OUTCOMES
             },
             **{f"evolution/repairs/{k}": float(self.repairs[k]) for k in REPAIR_KEYS},
-            **{f"evolution/repairs/kind_{k}": float(self.repairs[f"kind_{k}"]) for k in REPAIR_KINDS},
+            **{
+                f"evolution/repairs/kind_{k}": float(self.repairs[f"kind_{k}"])
+                for k in REPAIR_KINDS
+            },
             "evolution/stale/groups": float(self.stale_groups),
             **{
                 f"evolution/{route}/{outcome}": float(counts[outcome])
@@ -598,7 +677,9 @@ class EvolutionMetrics:
             )
         for route, counts in self.routes.items():
             if counts["attempted"]:
-                values[f"evolution/{route}/acceptance_rate"] = counts["accepted"] / counts["attempted"]
+                values[f"evolution/{route}/acceptance_rate"] = (
+                    counts["accepted"] / counts["attempted"]
+                )
         if self.latencies:
             values["evolution/flow/accept_latency_steps"] = float(
                 statistics.median(self.latencies[-LATENCY_WINDOW:])
@@ -615,21 +696,24 @@ class EvolutionMetrics:
         for step, event in self.rewrite_events:
             summary = event.get("summary") or {}
             signal = event.get("signal")
-            rows.append([
-                step,
-                event["task"],
-                event["direction"],
-                event["status"],
-                event.get("stage"),
-                f"r{event.get('input_rev')}->r{event.get('result_rev')}"
-                if event["status"] == "accepted" else f"r{event.get('input_rev')}",
-                self.signal_measured.get(signal),
-                summary.get("expected"),
-                self._after(event) if event["status"] == "accepted" else None,
-                _cut(summary.get("retained_skill")),
-                _cut(summary.get("change")),
-                _cut(event.get("reason")),
-            ])
+            rows.append(
+                [
+                    step,
+                    event["task"],
+                    event["direction"],
+                    event["status"],
+                    event.get("stage"),
+                    f"r{event.get('input_rev')}->r{event.get('result_rev')}"
+                    if event["status"] == "accepted"
+                    else f"r{event.get('input_rev')}",
+                    self.signal_measured.get(signal),
+                    summary.get("expected"),
+                    self._after(event) if event["status"] == "accepted" else None,
+                    _cut(summary.get("retained_skill")),
+                    _cut(summary.get("change")),
+                    _cut(event.get("reason")),
+                ]
+            )
         return rows
 
     def _after(self, event: dict) -> str | None:
@@ -641,7 +725,11 @@ class EvolutionMetrics:
             return None
         task, old, _ = span
         accepted_at = layout.parse_stamp(event["finished"])
-        groups = [g for g in self.finished_groups.get(task, ()) if g[0] >= accepted_at and g[1] != old]
+        groups = [
+            g
+            for g in self.finished_groups.get(task, ())
+            if g[0] >= accepted_at and g[1] != old
+        ]
         if not groups:
             return None
         revision = groups[0][1]
@@ -659,7 +747,10 @@ class EvolutionMetrics:
         steps = sorted(self.history)
         return (
             steps,
-            [[self.history[s][direction][i] for s in steps] for i in range(len(FLOW_KEYS))],
+            [
+                [self.history[s][direction][i] for s in steps]
+                for i in range(len(FLOW_KEYS))
+            ],
             list(FLOW_KEYS),
         )
 
@@ -671,11 +762,15 @@ def glossary_rows(runbook: Path = RUNBOOK) -> list[list[str]]:
     for line in section.splitlines():
         if line.startswith("| `"):
             key, description = line.strip().strip("|").split(" | ", 1)
-            rows.append([key.strip().replace("`", ""), description.strip().replace("`", "")])
+            rows.append(
+                [key.strip().replace("`", ""), description.strip().replace("`", "")]
+            )
     return rows
 
 
-def step_metrics(owner, step: int | None = None, *, log: logging.Logger) -> list[tuple[str, float]]:
+def step_metrics(
+    owner, step: int | None = None, *, log: logging.Logger
+) -> list[tuple[str, float]]:
     """This run's evolution flow, plus the loop's queue and mix version, as (key, value) pairs.
 
     A trainer calls it once per step (the TorchTitan controller's ``_evolution_metrics``) and
@@ -712,14 +807,14 @@ def step_metrics(owner, step: int | None = None, *, log: logging.Logger) -> list
                     both_ys, both_keys = [], []
                     for direction in ("harder", "easier"):
                         xs, ys, keys = owner._evolution_flow.flow_series(direction)
-                        charts[f"evolution/flow/chart_{direction}"] = (
-                            wandb.plot.line_series(
-                                xs,
-                                ys,
-                                keys=keys,
-                                title=f"Evolution flow, {direction} signals (cumulative)",
-                                xname="Training step",
-                            )
+                        charts[
+                            f"evolution/flow/chart_{direction}"
+                        ] = wandb.plot.line_series(
+                            xs,
+                            ys,
+                            keys=keys,
+                            title=f"Evolution flow, {direction} signals (cumulative)",
+                            xname="Training step",
                         )
                         both_ys += ys
                         both_keys += [f"{key}_{direction}" for key in keys]
@@ -752,9 +847,16 @@ def step_metrics(owner, step: int | None = None, *, log: logging.Logger) -> list
                     # change as groups finish, so it is uploaded at most
                     # every REWRITE_REPORT_EVERY steps, and only if changed.
                     report = owner._evolution_flow.report_rows()
-                    last_step, last = getattr(owner, "_evolution_rewrite_report", (None, None))
-                    if report and report != last and (
-                        last_step is None or step - last_step >= REWRITE_REPORT_EVERY
+                    last_step, last = getattr(
+                        owner, "_evolution_rewrite_report", (None, None)
+                    )
+                    if (
+                        report
+                        and report != last
+                        and (
+                            last_step is None
+                            or step - last_step >= REWRITE_REPORT_EVERY
+                        )
                     ):
                         wandb.log(
                             {
@@ -815,18 +917,14 @@ def step_metrics(owner, step: int | None = None, *, log: logging.Logger) -> list
         except (OSError, ValueError, TypeError, AttributeError):
             served = None
     if served is not None:
-        metrics.append(
-            ("evolution/mix_version_served", float(served))
-        )
+        metrics.append(("evolution/mix_version_served", float(served)))
     try:
         s = json.loads(status_path.read_text())
     except (OSError, ValueError):
         return metrics
     queue = s.get("queue") or {}
     metrics += [
-        (
-            "evolution/mix_version", float(s.get("mix_version") or 0)
-        ),
+        ("evolution/mix_version", float(s.get("mix_version") or 0)),
         *(
             (f"evolution/queue/{key}", float(queue[key]))
             for key in ("waiting_tasks", "running")
@@ -866,10 +964,7 @@ def step_metrics(owner, step: int | None = None, *, log: logging.Logger) -> list
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             yield prefix, float(value)
 
-    metrics += [
-        (key, value)
-        for key, value in numeric_leaves("evolution/root", s)
-    ]
+    metrics += [(key, value) for key, value in numeric_leaves("evolution/root", s)]
     return metrics
 
 

@@ -56,12 +56,12 @@ import re
 import shlex
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from harness import turn_spool as _turn_spool
-from harness import controller_profile as _profile
+from harness import controller_profile as _profile, turn_spool as _turn_spool
 from harness.agents.spec import (
     AgentRun,
     AgentTask,
@@ -118,19 +118,14 @@ _CONTEXT_REPEAT_WARN_FRACS = (0.75, 0.9)
 _CONTEXT_NOTICE_LABEL = "[Harness notice, not terminal output]"
 # Terminus-2's completion-confirmation question (terminus_2.py).
 _CONFIRMATION_PROMPT = "Are you sure you want to mark the task as complete?"
-# "della": one warning at the warn fraction, then a status line every turn,
-# appended after the terminal observation. "checked"
-# (default) is della without its closing "mark the task complete": a policy
-# trained on it learned to submit unfinished work as soon as the warning showed,
-# so it says a failing submission scores like running out. "v2" remains an
-# opt-in labelled notice before the observation, repeated at
-# _CONTEXT_REPEAT_WARN_FRACS. "urge" is della without "the task counts as
-# failed", for training that grades unsubmitted rollouts at the verifier: there
-# running out is not a failure, but with no notice at all a policy stops
-# submitting and runs into the context wall. Once no more than
-# _CONTEXT_URGE_LEFT_FRAC of the window is left, its status line also asks the
-# policy to wrap up, every turn (the ApexAgents SkyRL recipe's training nudge:
-# 0.2, no failure stakes, none in evaluation).
+# Preset context-notice policies: "della" is the legacy warning-plus-status preset
+# appended after each terminal observation; "checked" (default) removes the closing
+# "mark the task complete" nudge (policies trained on that nudge submitted unfinished
+# work right after the warning, so "checked" clarifies that a failed submission scores
+# like running out); "v2" is the opt-in labelled notice placed before the observation at
+# _CONTEXT_REPEAT_WARN_FRACS; "urge" omits the failure stakes when unsubmitted rollouts
+# are graded at the verifier, and its status line wraps up once <= _CONTEXT_URGE_LEFT_FRAC
+# of the window remains (0.2 in evaluation-disabled training recipes).
 _CONTEXT_NOTICE_STYLE = os.environ.get("TMAX_CONTEXT_NOTICE_STYLE", "checked")
 _APPENDED_NOTICE_STYLES = ("della", "checked", "urge")
 # 0 drops the "[Context: N% used, ...]" line the appended styles add on every
@@ -142,7 +137,9 @@ _CONTEXT_URGE_LEFT_FRAC = float(os.environ.get("TMAX_CONTEXT_URGE_LEFT_FRAC", "0
 # training one (0.7 and 0.9 of it) instead of at 82K, already past anything the
 # policy trained on. The full warning comes at the first threshold and again at
 # the repeat one (0 = no repeat); status lines run in between.
-_CONTEXT_WARN_TOKENS_LEFT = int(os.environ.get("TMAX_CONTEXT_WARN_TOKENS_LEFT", "24576"))
+_CONTEXT_WARN_TOKENS_LEFT = int(
+    os.environ.get("TMAX_CONTEXT_WARN_TOKENS_LEFT", "24576")
+)
 _CONTEXT_REPEAT_TOKENS_LEFT = int(
     os.environ.get("TMAX_CONTEXT_REPEAT_TOKENS_LEFT", "8192")
 )
@@ -622,9 +619,7 @@ class _CountingParser:
 
     def _classify(self, content: Any, text: str, result: Any, repeat: bool) -> str:
         # terminus_xml imports harbor, which this module only imports lazily.
-        from harness.agents.terminus_xml import (
-            SILENT_NOOP_WARNING,
-        )
+        from harness.agents.terminus_xml import SILENT_NOOP_WARNING
 
         if self._llm is not None and content == self._llm.last_truncated_text:
             return "truncated"
@@ -700,7 +695,6 @@ _AGENT_SHELL = (
 )
 # What harbor 0.22.0 (TmuxSession._tmux_start_session) starts the pane with.
 _HARBOR_PANE_SHELL = "bash --login"
-
 
 
 class _SandboxExecutionError(RuntimeError):
@@ -851,7 +845,7 @@ _TTY_QUEUE_BYTES = (
 )
 _TTY_FLUSH_INPUT = (
     "{ perl -MFcntl -MPOSIX -e 'sysopen(F,$ARGV[0],O_RDWR|O_NOCTTY) or exit 1; "
-    "POSIX::tcflush(fileno(F),POSIX::TCIFLUSH()) or exit 1' \"$tty\" "
+    'POSIX::tcflush(fileno(F),POSIX::TCIFLUSH()) or exit 1\' "$tty" '
     "|| python3 -c 'import os,sys,termios; "
     "termios.tcflush(os.open(sys.argv[1],os.O_RDWR|os.O_NOCTTY),termios.TCIFLUSH)' "
     '"$tty"; } 2>/dev/null'
@@ -903,7 +897,7 @@ def _foreground_probe(pane_pid: str) -> str:
 
 
 def _tmux_client_kind(command: str) -> str:
-    """"query", "keys", or "" for anything that is not one simple tmux client."""
+    """ "query", "keys", or "" for anything that is not one simple tmux client."""
     try:
         tokens = shlex.split(command)
     except ValueError:
@@ -1026,7 +1020,11 @@ class _SandboxEnvironment:
         signal = ""
         if kind == "keys":
             signal = next(
-                (_INTERRUPT_SIGNALS[k] for k in _sent_keys(command) if k in _INTERRUPT_SIGNALS),
+                (
+                    _INTERRUPT_SIGNALS[k]
+                    for k in _sent_keys(command)
+                    if k in _INTERRUPT_SIGNALS
+                ),
                 "",
             )
         command = self._record_turn_start(command)
@@ -1053,9 +1051,7 @@ class _SandboxEnvironment:
                 if kind == "query":
                     logger.warning(f"[terminus] re-running tmux query after {e}")
                     self.unanswered_execs += 1
-                    return await self._exec_raw(
-                        cmd, env=env, timeout_sec=60, user=user
-                    )
+                    return await self._exec_raw(cmd, env=env, timeout_sec=60, user=user)
                 if kind == "keys" and "claim=present" in str(e):
                     # The wrapper took the command, so the keys were or will be
                     # delivered; resending could type them twice. The next
@@ -1110,7 +1106,7 @@ class _SandboxEnvironment:
             return (
                 f'{probe}if [ -n "$tp" ] && [ "${{q:-0}}" -gt 0 ] && '
                 f'[ $(( ${{q:-0}} + {len(typed.encode("utf-8", "replace"))} )) -ge '
-                f'{_UNFREEZE_FULL_QUEUE_BYTES} ]; then '
+                f"{_UNFREEZE_FULL_QUEUE_BYTES} ]; then "
                 f'echo "{_UNFREEZE_MARK}held"; else {command}; fi'
             )
         self._interrupted_this_turn = True
@@ -1159,7 +1155,9 @@ class _SandboxEnvironment:
         if action == "held":
             self._holding_keys = True
             self._held_chars += len(typed)
-            self.terminal._event("keys_held", pgrp=target, unread=unread, program=program)
+            self.terminal._event(
+                "keys_held", pgrp=target, unread=unread, program=program
+            )
             self._unfreeze_notes.append(
                 f"`{program}` (pid {target}) is running in the foreground and has "
                 f"not read the last {unread} bytes typed to it"
@@ -1167,7 +1165,11 @@ class _SandboxEnvironment:
         elif action.startswith("signal|"):
             sig = action.split("|", 1)[1]
             self.terminal._event(
-                "foreground_signaled", pgrp=target, unread=unread, program=program, signal=sig
+                "foreground_signaled",
+                pgrp=target,
+                unread=unread,
+                program=program,
+                signal=sig,
             )
             self._unfreeze_notes.append(
                 f"`{program}` (pid {target}) was not responding to keys, so its "
@@ -1250,9 +1252,14 @@ class _SandboxEnvironment:
             return command
         if tokens[:1] == ["timeout"]:
             tokens = tokens[2:]
-        if len(tokens) < 2 or tokens[0] != "tmux" or tokens[1] not in (
-            "send-keys",
-            "paste-buffer",
+        if (
+            len(tokens) < 2
+            or tokens[0] != "tmux"
+            or tokens[1]
+            not in (
+                "send-keys",
+                "paste-buffer",
+            )
         ):
             return command
         pre = shlex.quote(self._turn_pre_path())
@@ -1280,8 +1287,8 @@ class _SandboxEnvironment:
             'printf "%s|%s\n" "$post" "${pre:-none}"; '
             "mode=screen; start=0; "
             'if [ -n "$pre" ]; then '
-            'h1=${pre%%|*}; rest=${pre#*|}; cy1=${rest%%|*}; alt1=${rest#*|}; '
-            'h2=${post%%|*}; rest=${post#*|}; cy2=${rest%%|*}; rest=${rest#*|}; alt2=${rest%%|*}; '
+            "h1=${pre%%|*}; rest=${pre#*|}; cy1=${rest%%|*}; alt1=${rest#*|}; "
+            "h2=${post%%|*}; rest=${post#*|}; cy2=${rest%%|*}; rest=${rest#*|}; alt2=${rest%%|*}; "
             'if [ "$alt1" = 0 ] && [ "$alt2" = 0 ] && [ "$h2" -ge "$h1" ]; then '
             "start=$((cy1 - (h2 - h1))); mode=new; fi; fi; "
             'printf "%s|%s\n" "$mode" "$start"; '
@@ -1289,7 +1296,7 @@ class _SandboxEnvironment:
             # as Terminus-2's previous-buffer search does. Taken from the key
             # delivery instead, whatever printed while the model chose its
             # next keys was never shown.
-            'h=${post%%|*}; rest=${post#*|}; cy=${rest%%|*}; rest=${rest#*|}; '
+            "h=${post%%|*}; rest=${post#*|}; cy=${rest%%|*}; rest=${rest#*|}; "
             f'printf "%s|%s|%s" "$h" "$cy" "${{rest%%|*}}" > {pre}; '
             'if [ "$mode" = new ]; then tmux capture-pane -p -t '
             f'{target} -S "$start"; fi; '
@@ -1497,9 +1504,7 @@ class _SandboxEnvironment:
         ):
             return command
         if command.count("tmux new-session ") != 1:
-            logger.warning(
-                "[terminus] tmux server not renamed: %r", command[:400]
-            )
+            logger.warning("[terminus] tmux server not renamed: %r", command[:400])
             return command
         q = shlex.quote(link)
         return (
@@ -1559,7 +1564,15 @@ class _SandboxEnvironment:
                 **{
                     key: (round(value, 3) if isinstance(value, float) else value)
                     for key, value in stats.items()
-                    if key in ("inline", "launch_s", "wait_s", "read_s", "output_bytes", "truncated")
+                    if key
+                    in (
+                        "inline",
+                        "launch_s",
+                        "wait_s",
+                        "read_s",
+                        "output_bytes",
+                        "truncated",
+                    )
                 },
             }
         )
@@ -1643,10 +1656,7 @@ async def terminus_agent(
     from harbor.llms.base import ContextLengthExceededError  # type: ignore
     from harbor.models.agent.context import AgentContext  # type: ignore
 
-    from harness.agents.terminus_terminal import (
-        TerminalExited,
-        TerminalUnavailable,
-    )
+    from harness.agents.terminus_terminal import TerminalExited, TerminalUnavailable
 
     from harness.agents.terminus_xml import (
         SafeTerminusXMLParser,

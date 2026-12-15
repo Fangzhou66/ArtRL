@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 
 N = 8
@@ -34,7 +34,9 @@ def _batch(tmp_path, monkeypatch, name: str):
     batch = []
     for group, tid in enumerate(tids, start=7):
         tl._signal(root, task=tid, group=group)
-        h = od.handle(root, od._replay_signal(root, f"{tl.RUN}/{tid}--g{group}"), declared={})
+        h = od.handle(
+            root, od._replay_signal(root, f"{tl.RUN}/{tid}--g{group}"), declared={}
+        )
         assert h["status"] == "accepted"
         batch.append(h)
     return root, batch
@@ -70,12 +72,20 @@ def test_parallel_fold_matches_serial_and_is_faster(tmp_path, monkeypatch):
     assert par_sec < (N / 4) * PREP_SEC + 1.0, (par_sec, serial_sec)
     assert sv == pv
     assert par_root.mix.live.read_text() == serial_root.mix.live.read_text()
-    labels = [json.loads(l)["label"] for l in par_root.mix.live.read_text().splitlines()]
+    labels = [
+        json.loads(l)["label"] for l in par_root.mix.live.read_text().splitlines()
+    ]
     assert labels == ["tw_a"] + [f"tw_{i}" for i in range(1, N)]
     for s, p in zip(serial_batch, par_batch):
-        assert (s["status"], s["meta"]["result_rev"]) == (p["status"], p["meta"]["result_rev"]) == ("accepted", 1)
+        assert (
+            (s["status"], s["meta"]["result_rev"])
+            == (p["status"], p["meta"]["result_rev"])
+            == ("accepted", 1)
+        )
         assert par_root.evolution.task(p["meta"]["task"]).rev(1).is_dir()
-        assert not (par_root.evolution.task(p["meta"]["task"]).rev(1) / "AGENTS.md").exists()
+        assert not (
+            par_root.evolution.task(p["meta"]["task"]).rev(1) / "AGENTS.md"
+        ).exists()
 
 
 def test_one_failed_prep_does_not_touch_the_others(tmp_path, monkeypatch):
@@ -85,10 +95,15 @@ def test_one_failed_prep_does_not_touch_the_others(tmp_path, monkeypatch):
     by_task = {h["meta"]["task"]: h for h in batch}
     bad = by_task.pop("tw_3")
     assert bad["status"] == "failed"
-    assert bad["meta"]["stage"] == "fold" and "malformed package" in bad["meta"]["reason"]
+    assert (
+        bad["meta"]["stage"] == "fold" and "malformed package" in bad["meta"]["reason"]
+    )
     assert json.loads(bad["rewrite"].meta.read_text())["status"] == "failed"
     assert not root.evolution.task("tw_3").rev(1).exists()
     assert all(h["status"] == "accepted" for h in by_task.values())
-    live = {json.loads(l)["label"]: json.loads(l) for l in root.mix.live.read_text().splitlines()}
+    live = {
+        json.loads(l)["label"]: json.loads(l)
+        for l in root.mix.live.read_text().splitlines()
+    }
     assert live["tw_3"]["metadata"]["rev"] == 0
     assert all(live[t]["metadata"]["rev"] == 1 for t in by_task)

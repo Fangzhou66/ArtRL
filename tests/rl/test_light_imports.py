@@ -49,7 +49,9 @@ OURS = ("backbone", "harness", "tmax", "evolve")
 KNOWN_BROKEN = {"evolve.observe_lineage"}
 # The evolve loop's entry modules (the loop runs evolve/*.py with evolve/ on sys.path).
 LOOP_ENTRY = (
-    "evolve.evolve_ondella",
+    "evolve.run_loop",
+    "evolve.rewrite_pipeline",
+    "evolve.reproduce_loop",
     "evolve.evolve_codex",
     "evolve.agent_sandbox",
     "evolve.task_package",

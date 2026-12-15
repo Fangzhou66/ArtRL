@@ -10,7 +10,7 @@ Easier rewrites copied the grading file into the image
 (``COPY files/test_outputs.py /tests/test_outputs.py``, "shipping the promised
 /tests/test_outputs.py"), and 0/12 became 11/12 by reading the test. Neither
 the blind verifier nor the probes caught it. This is the deterministic rule the
-loop's acceptance gate applies (evolve_ondella._guard_rejection), and the same
+loop's acceptance gate applies (reproduce_loop._guard_rejection), and the same
 rule post hoc over rewrite directories.
 
 A rewrite leaks when, compared with the task's original (rev 0) package,
@@ -70,15 +70,33 @@ from pathlib import Path
 
 TESTS_MOUNT = "/tests"
 
-_DOCKERFILE = re.compile(r"^(Dockerfile|Containerfile)([._-].*)?$|.*\.(Dockerfile|dockerfile)$")
+_DOCKERFILE = re.compile(
+    r"^(Dockerfile|Containerfile)([._-].*)?$|.*\.(Dockerfile|dockerfile)$"
+)
 _COMPOSE = re.compile(r"^(docker-)?compose[^/]*\.ya?ml$")
 _TESTS_TOKEN = re.compile(r"""(?<![\w.$/-])/tests(?=$|[/\s"';&|)])""")
 _REDIRECT_TO_TESTS = re.compile(r""">>?\s*["']?/tests(?=$|[/\s"';&|)])""")
 # A RUN segment that mentions /tests without writing there: reading, testing,
 # removing. Every other command naming /tests (cp, mv, tee, mkdir, curl -o,
 # cd, ...) counts as writing into it; a redirect into /tests always does.
-_READ_ONLY = {"ls", "cat", "test", "[", "stat", "rm", "find", "grep", "head", "tail", "echo", "printf", "true"}
-_COMPOSE_VOLUME = re.compile(r"""^\s*-\s*["']?[^\s"':]+:(/tests(?:/[^\s"':]*)?)(?::\w+)?["']?\s*$""")
+_READ_ONLY = {
+    "ls",
+    "cat",
+    "test",
+    "[",
+    "stat",
+    "rm",
+    "find",
+    "grep",
+    "head",
+    "tail",
+    "echo",
+    "printf",
+    "true",
+}
+_COMPOSE_VOLUME = re.compile(
+    r"""^\s*-\s*["']?[^\s"':]+:(/tests(?:/[^\s"':]*)?)(?::\w+)?["']?\s*$"""
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -118,7 +136,9 @@ def _instructions(text: str) -> list[tuple[str, str]]:
         kw, args = m[1].upper(), m[2]
         # A heredoc (RUN <<EOF / cat > /tests/x <<EOF): its body is the command.
         for tag in re.findall(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", args):
-            end = next((j for j in range(i, len(lines)) if lines[j].strip() == tag), None)
+            end = next(
+                (j for j in range(i, len(lines)) if lines[j].strip() == tag), None
+            )
             if end is not None:
                 args += "\n" + "\n".join(lines[i:end])
                 i = end + 1
@@ -159,14 +179,31 @@ def _landing(env: Path, srcs: list[str], dest: str) -> list[tuple[str, str]]:
     for src in srcs:
         hits = _context_hits(env, src)
         if not hits:
-            out.append((src, dest if not many else posixpath.join(dest, posixpath.basename(src.rstrip("/")))))
+            out.append(
+                (
+                    src,
+                    dest
+                    if not many
+                    else posixpath.join(dest, posixpath.basename(src.rstrip("/"))),
+                )
+            )
             continue
         for hit in hits:
             if hit.is_dir():
                 for f in _files(hit):
-                    out.append((str(f.relative_to(env)), posixpath.join(dest, str(f.relative_to(hit)))))
+                    out.append(
+                        (
+                            str(f.relative_to(env)),
+                            posixpath.join(dest, str(f.relative_to(hit))),
+                        )
+                    )
             else:
-                out.append((str(hit.relative_to(env)), posixpath.join(dest, hit.name) if many else dest))
+                out.append(
+                    (
+                        str(hit.relative_to(env)),
+                        posixpath.join(dest, hit.name) if many else dest,
+                    )
+                )
     return out
 
 
@@ -189,7 +226,9 @@ def dockerfile_findings(env: Path, dockerfile: Path) -> list[str]:
             if len(words) < 2:
                 continue
             dest = posixpath.join(workdir, words[-1])
-            landed = [to for _src, to in _landing(env, words[:-1], dest) if _under_tests(to)]
+            landed = [
+                to for _src, to in _landing(env, words[:-1], dest) if _under_tests(to)
+            ]
             if _under_tests(dest) or landed:
                 found.append(f"path: {shown}")
         elif kw == "RUN" and _TESTS_TOKEN.search(args):
@@ -247,7 +286,13 @@ def shipped_files(package: Path) -> list[Path]:
     return sorted(out)
 
 
-_PYTEST_CONFIGS = {"pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "pytest.toml"}
+_PYTEST_CONFIGS = {
+    "pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "pyproject.toml",
+    "pytest.toml",
+}
 _PYTEST_SECTION = re.compile(r"^\s*\[(tool[.:])?pytest\b", re.M)
 _TEST_NAME = re.compile(r"^(test_.*|.*_test\.[^.]+|conftest.*|test\.sh|run_tests.*)$")
 # The commands whose file arguments a test script runs.
@@ -325,7 +370,9 @@ def test_code_files(tests: Path) -> set[Path]:
         f = todo.pop()
         text = f.read_text(errors="replace")
         found: set[Path] = set()
-        if f.suffix in _SHELL_SUFFIXES or (text.startswith("#!") and "python" not in text.split("\n", 1)[0]):
+        if f.suffix in _SHELL_SUFFIXES or (
+            text.startswith("#!") and "python" not in text.split("\n", 1)[0]
+        ):
             found = _script_runs(text, tests)
         elif f.suffix == ".py":
             found = _python_imports(text, tests, f.parent)
@@ -353,7 +400,9 @@ def tests_leak(
     for d in (package / "tests", original / "tests", *extra_tests):
         for f in sorted(test_code_files(d)):
             if f.stat().st_size:
-                tests.setdefault(sha256_file(f), f"{d.parent.name}/tests/{f.relative_to(d)}")
+                tests.setdefault(
+                    sha256_file(f), f"{d.parent.name}/tests/{f.relative_to(d)}"
+                )
     baseline = {sha256_file(f) for f in shipped_files(original)}
     for f in shipped_files(package):
         if not f.stat().st_size:
@@ -420,7 +469,9 @@ def original_for(target: Path, original: Path | None) -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("paths", nargs="+", type=Path)
     ap.add_argument("--original", type=Path, default=None)
     ap.add_argument("--json", action="store_true", help="one JSON object per rewrite")
@@ -438,7 +489,11 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         if pkg is None or orig is None:
             missing += 1
-            row = {"rewrite": str(target), "status": status, "verdict": "no_original" if pkg else "no_package"}
+            row = {
+                "rewrite": str(target),
+                "status": status,
+                "verdict": "no_original" if pkg else "no_package",
+            }
         else:
             found = tests_leak(pkg, orig)
             leaks += bool(found)
@@ -452,10 +507,16 @@ def main(argv: list[str] | None = None) -> int:
         if a.json:
             print(json.dumps(row))
         else:
-            print(f"{row['verdict'].upper():11s} {target}" + (f"  [{status}]" if status else ""))
+            print(
+                f"{row['verdict'].upper():11s} {target}"
+                + (f"  [{status}]" if status else "")
+            )
             for f in row.get("findings") or []:
                 print(f"    {f}")
-    print(f"# {len(targets)} checked, {leaks} leak, {missing} not comparable", file=sys.stderr)
+    print(
+        f"# {len(targets)} checked, {leaks} leak, {missing} not comparable",
+        file=sys.stderr,
+    )
     return 1 if leaks else 2 if missing else 0
 
 

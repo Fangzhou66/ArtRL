@@ -76,14 +76,12 @@ if _TREE is not None and str(_TREE) not in sys.path:
     sys.path.append(str(_TREE))
 
 import pack_to_dataset as pack  # noqa: E402
-from terminus_validation import run_reference  # noqa: E402
 from recorded_solution import ACTION_PATH, parse_actions, solution_path  # noqa: E402
+from terminus_validation import run_reference  # noqa: E402
 
 
 try:
-    from harness.agents.claude_code import (  # noqa: E402
-        boot_agent_sandbox,
-    )
+    from harness.agents.claude_code import boot_agent_sandbox  # noqa: E402
 except ModuleNotFoundError as exc:  # pragma: no cover -- configuration, not logic
     raise SystemExit(
         "cannot import torchtitan. This file expects to sit inside a torchtitan "
@@ -224,7 +222,9 @@ def starved(measured: dict, solve_exit: int | None, solve_timeout: int) -> str:
     return ""
 
 
-async def probe(pkg: Path, shortcut: str | None, *args, speculate: bool = False, **kwargs) -> dict:
+async def probe(
+    pkg: Path, shortcut: str | None, *args, speculate: bool = False, **kwargs
+) -> dict:
     """One verdict on a fresh sandbox; see ``_probe_once``.
 
     A recorded solution replays fast by default (terminus_validation). A fast
@@ -262,9 +262,18 @@ async def _speculative(pkg: Path, shortcut: str | None, *args, **kwargs) -> dict
     The recorded-timing run is cancelled (its sandbox released) once the fast
     one decides."""
     # the two runs share no mutable dict (a prepared row or the resources could be written by either)
-    slow_kwargs = {**kwargs, **{k: copy.deepcopy(kwargs[k]) for k in ("prepared_row", "resources") if kwargs.get(k) is not None}}
+    slow_kwargs = {
+        **kwargs,
+        **{
+            k: copy.deepcopy(kwargs[k])
+            for k in ("prepared_row", "resources")
+            if kwargs.get(k) is not None
+        },
+    }
     fast_run = asyncio.create_task(_probe_once(pkg, shortcut, *args, **kwargs))
-    slow_run = asyncio.create_task(_probe_once(pkg, shortcut, *args, fast=False, **slow_kwargs))
+    slow_run = asyncio.create_task(
+        _probe_once(pkg, shortcut, *args, fast=False, **slow_kwargs)
+    )
     try:
         result = await fast_run
     except BaseException:
@@ -275,7 +284,12 @@ async def _speculative(pkg: Path, shortcut: str | None, *args, **kwargs) -> dict
     if result.get("ok") or not fast:
         slow_run.cancel()
         await asyncio.gather(slow_run, return_exceptions=True)
-        return {**result, "fast_replay_used": fast, "fast_replay_fallback": False, "speculative": True}
+        return {
+            **result,
+            "fast_replay_used": fast,
+            "fast_replay_fallback": False,
+            "speculative": True,
+        }
     log("fast replay failed; the verdict is the recorded-timing run started beside it")
     first = {k: result.get(k) for k in ("stage", "reward", "solve_exit", "why")}
     result = await slow_run
@@ -359,7 +373,7 @@ async def _probe_once(
     # provisioned at, so an oracle pass here is a pass where training will run
     # it. A key left None falls to the harness default (TT_DAYTONA_*), which is
     # what a row declaring nothing gets in training too -- provided this process
-    # carries the trainer's env, which evolve_ondella resolves and logs.
+    # carries the trainer's env, which reproduce_loop resolves and logs.
     box = {
         **{"cpu": None, "mem_gb": None, "disk_gb": md.get("daytona_disk_gb")},
         **{k: v for k, v in (resources or {}).items() if v is not None},

@@ -8,7 +8,7 @@
 # The evolve loop's environment for one experiment root, shared by
 # restart_evolve.sh (the unit) and a foreground dev round. Source it with
 # TRL_PROFILE, TRL_BASE and SYNTH_ENV_FILE set (TRL_VENV too, unless the profile
-# names it); it exports everything evolve_ondella.py reads and leaves PY, TT,
+# names it); it exports everything reproduce_loop.py reads and leaves PY, TT,
 # EVO, UNIT and LOG set for the caller.
 #
 #   TRL_PROFILE=example TRL_BASE=<root> SYNTH_ENV_FILE=<env file> TT_DAYTONA_CPU=1 \
@@ -54,11 +54,21 @@ EVOLVE_WORK_ROOT=${EVOLVE_WORK_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/art-rl/evol
 if [ "$EVOLVE_WORK_ROOT" = none ]; then unset EVOLVE_WORK_ROOT; else export EVOLVE_WORK_ROOT; fi
 
 # Without the daytona env, structural revalidation fails `no_docker`; without
-# SYNTH_ENV_FILE the loop dies at startup with `no OPENAI_API_KEY`.
+# SYNTH_ENV_FILE the loop dies at startup with `no OPENAI_API_KEY`. A rewriter on
+# a subscription sign-in needs no such key (art_rl_rewriter_needs_synth): Codex on
+# a ChatGPT account (EVOLVE_CODEX_ACCOUNT_HOME, the directory holding its
+# auth.json), or Claude Code on its own login with the refusal route off.
 # shellcheck disable=SC1090
-. ~/.config/daytona/env
-: "${SYNTH_ENV_FILE:?set SYNTH_ENV_FILE to the env file holding the rewriter model credentials}"
-export SYNTH_ENV_FILE
+[ -f "$HOME/.config/daytona/env" ] && . "$HOME/.config/daytona/env"
+: "${DAYTONA_API_KEY:?set DAYTONA_API_KEY or configure ~/.config/daytona/env}"
+if [ "${SWE_RETUNE_AGENT:-codex}" != claude ] && [ -n "${EVOLVE_CODEX_ACCOUNT_HOME:-}" ]; then
+  [ -f "$EVOLVE_CODEX_ACCOUNT_HOME/auth.json" ] || { echo "[env] no auth.json in EVOLVE_CODEX_ACCOUNT_HOME=$EVOLVE_CODEX_ACCOUNT_HOME (run codex login)" >&2; return 2 2>/dev/null || exit 2; }
+  export EVOLVE_CODEX_ACCOUNT_HOME
+fi
+if art_rl_rewriter_needs_synth; then
+  : "${SYNTH_ENV_FILE:?set SYNTH_ENV_FILE to the env file holding the rewriter model credentials}"
+fi
+[ -z "${SYNTH_ENV_FILE:-}" ] || export SYNTH_ENV_FILE
 export TRL_PROFILE TRL_BASE TRL_VENV TRL_TT=$TT PYTHONPATH=$TT
 # Optional rewriter preset path (explicit recipe flags win; unset or `none` loads none).
 if [ -n "${EVOLVE_PRESET:-}" ] && [ "$EVOLVE_PRESET" != none ]; then

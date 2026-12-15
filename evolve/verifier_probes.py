@@ -86,8 +86,13 @@ def _check_quote(pkg: Path, index: int, case: dict) -> None:
             "instruction.md or a path under environment/"
         )
     rel = Path(source.strip().removeprefix("./"))
-    if rel.is_absolute() or ".." in rel.parts or not (
-        rel == Path("instruction.md") or (rel.parts and rel.parts[0] == "environment")
+    if (
+        rel.is_absolute()
+        or ".." in rel.parts
+        or not (
+            rel == Path("instruction.md")
+            or (rel.parts and rel.parts[0] == "environment")
+        )
     ):
         raise SemanticProbeContract(
             f"Semantic probe contract case {index}: source {source!r} is not "
@@ -133,7 +138,7 @@ def load_probe_contract(pkg: Path) -> tuple[dict, list[str], dict[str, str]]:
                     f"Semantic probe contract case {index} missing {key}"
                 )
         _check_quote(pkg, index, case)
-    names =["correct", *(f"wrong-{index}" for index in range(1, len(cases) + 1))]
+    names = ["correct", *(f"wrong-{index}" for index in range(1, len(cases) + 1))]
     missing = [name for name in names if not (probes / f"{name}.sh").is_file()]
     extra = sorted(
         p.stem for p in probes.glob("wrong-*.sh") if p.stem not in names and p.is_file()

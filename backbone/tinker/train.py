@@ -35,7 +35,7 @@ The evolve plug-in is the two calls the torchtitan trainer already makes:
   publishes is picked up at the next draw (``trainer/mix_versions.jsonl``).
 - observe: after a group is graded, ``TMaxRollouter`` writes its evolution
   signal into ``runs/<run>/signals/`` exactly as under torchtitan; the unchanged
-  loop (``evolve_ondella.py``) reads it from there.
+  loop (``reproduce_loop.py``) reads it from there.
 
 The run is one directory under the root (LAYOUT.md): ``launch.json``,
 ``inputs/mix.jsonl``, ``stdout.log``, ``rollouts/``, ``signals/``, and under
@@ -51,11 +51,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import dataclasses
 import datetime as dt
 import json
 import logging
-import collections
 import math
 import os
 import resource
@@ -72,27 +72,51 @@ _ENV_PREFIXES = ("SWE_", "TMAX_", "TT_DAYTONA", "RL_", "TRL_", "EVOLVE_", "TINKE
 def _args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base-model", default="Qwen/Qwen3.5-9B")
-    ap.add_argument("--model-max-context", type=int, default=65536,
-                    help="Tinker's context for the base model; a larger SWE_TMAX_CONTEXT is refused")
+    ap.add_argument(
+        "--model-max-context",
+        type=int,
+        default=65536,
+        help="Tinker's context for the base model; a larger SWE_TMAX_CONTEXT is refused",
+    )
     ap.add_argument("--lora-rank", type=int, required=True)
     ap.add_argument("--lr", type=float, required=True)
     budget = ap.add_mutually_exclusive_group(required=True)
-    budget.add_argument("--budget-usd", type=float,
-                        help="hard ceiling on this run's Tinker spend; reaching it cancels every group")
-    budget.add_argument("--root-cap-usd", type=float,
-                        help="hard ceiling on the Tinker spend of every run in this root together: "
-                             "this run's ceiling is the cap less what the root's earlier runs spent")
-    ap.add_argument("--stop-after-revision-step", action="store_true",
-                    help="end the run after the first step that trained on a group drawn at rev > 0")
+    budget.add_argument(
+        "--budget-usd",
+        type=float,
+        help="hard ceiling on this run's Tinker spend; reaching it cancels every group",
+    )
+    budget.add_argument(
+        "--root-cap-usd",
+        type=float,
+        help="hard ceiling on the Tinker spend of every run in this root together: "
+        "this run's ceiling is the cap less what the root's earlier runs spent",
+    )
+    ap.add_argument(
+        "--stop-after-revision-step",
+        action="store_true",
+        help="end the run after the first step that trained on a group drawn at rev > 0",
+    )
     ap.add_argument("--max-hours", type=float, default=24.0)
-    ap.add_argument("--max-steps", type=int, default=0, help="end after this many optimizer steps (0 = no limit)")
+    ap.add_argument(
+        "--max-steps",
+        type=int,
+        default=0,
+        help="end after this many optimizer steps (0 = no limit)",
+    )
     ap.add_argument("--billing-poll-sec", type=int, default=600)
-    ap.add_argument("--resume-from", default="", help="a run directory under this root to resume")
+    ap.add_argument(
+        "--resume-from", default="", help="a run directory under this root to resume"
+    )
     ap.add_argument("--run-prefix", default="tinker-9b")
-    ap.add_argument("--keep-every", type=int, default=25,
-                    help="keep the saved state of every this many updates; any other state is deleted "
-                         "once two newer ones exist and trainer/archived_states.jsonl lists it as "
-                         "archived (Tinker's free checkpoint storage holds ~90)")
+    ap.add_argument(
+        "--keep-every",
+        type=int,
+        default=25,
+        help="keep the saved state of every this many updates; any other state is deleted "
+        "once two newer ones exist and trainer/archived_states.jsonl lists it as "
+        "archived (Tinker's free checkpoint storage holds ~90)",
+    )
     return ap.parse_args()
 
 
@@ -116,20 +140,23 @@ def _make_run(layout, root, args, tinker_version: str):
     version, version_path = served
     mix_sha = json.loads(layout.MixDir.manifest_of(version_path).read_text())["sha256"]
     layout.link_or_copy(version_path, run.inputs_mix)
-    layout.write_json_atomic(run.launch_json, {
-        "run": run.name,
-        "started": started,
-        "trainer": "tinker",
-        "profile": os.environ["TRL_PROFILE"],
-        "tt": str(tt),
-        "tt_commit": commit,
-        "mix_version": version,
-        "mix_sha256": mix_sha,
-        "resumed_from": args.resume_from or None,
-        "checkpoint_step": None,
-        "tinker": {**{k: v for k, v in vars(args).items()}, "sdk": tinker_version},
-        "env": {k: v for k, v in os.environ.items() if k.startswith(_ENV_PREFIXES)},
-    })
+    layout.write_json_atomic(
+        run.launch_json,
+        {
+            "run": run.name,
+            "started": started,
+            "trainer": "tinker",
+            "profile": os.environ["TRL_PROFILE"],
+            "tt": str(tt),
+            "tt_commit": commit,
+            "mix_version": version,
+            "mix_sha256": mix_sha,
+            "resumed_from": args.resume_from or None,
+            "checkpoint_step": None,
+            "tinker": {**{k: v for k, v in vars(args).items()}, "sdk": tinker_version},
+            "env": {k: v for k, v in os.environ.items() if k.startswith(_ENV_PREFIXES)},
+        },
+    )
     tmp = root.latest.with_name("latest.incoming")
     if tmp.is_symlink() or tmp.exists():
         tmp.unlink()
@@ -159,7 +186,9 @@ def _root_spent(root) -> float:
     """What the root's runs spent on Tinker, from each run's last spend.jsonl line."""
     total = 0.0
     for spend in sorted(root.path.glob("runs/*/trainer/spend.jsonl")):
-        if spend.parent.parent.is_symlink():  # runs/latest points at a run already counted
+        if (
+            spend.parent.parent.is_symlink()
+        ):  # runs/latest points at a run already counted
             continue
         lines = spend.read_text().splitlines()
         if lines:
@@ -192,7 +221,12 @@ def _fds() -> dict:
                 kinds["socket"] += 1
             elif stat.S_ISFIFO(mode):
                 kinds["pipe"] += 1
-            elif stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+            elif (
+                stat.S_ISREG(mode)
+                or stat.S_ISDIR(mode)
+                or stat.S_ISCHR(mode)
+                or stat.S_ISBLK(mode)
+            ):
                 kinds["file"] += 1
             else:
                 kinds["other"] += 1
@@ -234,7 +268,9 @@ def _check_recipe(config, max_context: int, model_max: int) -> dict:
         "evolution_min_scored": config.rollouter.evolution_min_scored,
     }
     if max_context > model_max:
-        raise SystemExit(f"agent context cap {max_context} exceeds the Tinker model's {model_max}")
+        raise SystemExit(
+            f"agent context cap {max_context} exceeds the Tinker model's {model_max}"
+        )
     return got
 
 
@@ -264,8 +300,9 @@ async def main() -> None:
         # tinker's own dependencies, installed beside (not into) the training venv;
         # appended so every package the venv has keeps the venv's version.
         sys.path.append(site)
-    import tinker
     from importlib.metadata import version as dist_version
+
+    import tinker
 
     from tmax import layout
 
@@ -279,7 +316,9 @@ async def main() -> None:
         before = _root_spent(root)
         args.budget_usd = round(args.root_cap_usd - before, 4)
         if args.budget_usd <= 0:
-            raise SystemExit(f"root cap {args.root_cap_usd} USD already spent ({before:.2f} USD)")
+            raise SystemExit(
+                f"root cap {args.root_cap_usd} USD already spent ({before:.2f} USD)"
+            )
     run = _make_run(layout, root, args, dist_version("tinker"))
     os.environ["TRL_RUN_DIR"] = str(run.path)
 
@@ -292,8 +331,8 @@ async def main() -> None:
     )
 
     from tmax.evolution_metrics import EvolutionMetrics
-    from backbone.tinker import generate as gen_mod
-    from backbone.tinker import loss as loss_mod
+
+    from backbone.tinker import generate as gen_mod, loss as loss_mod
     from backbone.tinker.recipe import build_tmax_9b_tinker_recipe
 
     config = build_tmax_9b_tinker_recipe()
@@ -306,7 +345,9 @@ async def main() -> None:
         seed=config.generator.debug.seed,
         stop_token_ids=list(renderer.get_stop_token_ids()),
     )
-    recipe = _check_recipe(config, config.rollouter.max_context_tokens, args.model_max_context)
+    recipe = _check_recipe(
+        config, config.rollouter.max_context_tokens, args.model_max_context
+    )
     ab = config.async_loop
     group_size = ab.group_size
     per_step = ab.num_groups_per_train_step
@@ -317,14 +358,24 @@ async def main() -> None:
     prices = getattr(gen_mod, _PRICES[args.base_model])
     meter = gen_mod.SpendMeter(prices, args.budget_usd, run.trainer / "spend.jsonl")
     generate_fn = gen_mod.TinkerGenerateFn(meter)
-    log("config", run=run.name, base_model=args.base_model, lora_rank=args.lora_rank,
-        lr=args.lr, adam=adam, budget_usd=args.budget_usd, agent=os.environ.get("TMAX_AGENT"),
+    log(
+        "config",
+        run=run.name,
+        base_model=args.base_model,
+        lora_rank=args.lora_rank,
+        lr=args.lr,
+        adam=adam,
+        budget_usd=args.budget_usd,
+        agent=os.environ.get("TMAX_AGENT"),
         terminus_max_turns=os.environ.get("TMAX_TERMINUS_MAX_TURNS"),
         exec_timeout=os.environ.get("TMAX_EXEC_TIMEOUT_SEC"),
         context_notice=os.environ.get("TMAX_CONTEXT_NOTICE_STYLE"),
         context_warn_frac=os.environ.get("TMAX_CONTEXT_WARN_FRAC"),
-        recipe=recipe, prices=dataclasses.asdict(prices),
-        stop_token_ids=sampling.stop_token_ids, seed=sampling.seed)
+        recipe=recipe,
+        prices=dataclasses.asdict(prices),
+        stop_token_ids=sampling.stop_token_ids,
+        seed=sampling.seed,
+    )
 
     service = tinker.ServiceClient(user_metadata={"run": run.name})
     rest = tinker.RestClient()
@@ -332,15 +383,23 @@ async def main() -> None:
     step, next_group = 0, 0
     if args.resume_from:
         prev = layout.Run(Path(args.resume_from))
-        ck = json.loads(prev.trainer.joinpath("checkpoints.jsonl").read_text().splitlines()[-1])
+        ck = json.loads(
+            prev.trainer.joinpath("checkpoints.jsonl").read_text().splitlines()[-1]
+        )
         training = await gen_mod.wait(
-            service.create_training_client_from_state_with_optimizer(ck["state_path"]))
+            service.create_training_client_from_state_with_optimizer(ck["state_path"])
+        )
         step, next_group = ck["step"] + 1, ck["next_group"]
         log("resume", from_run=prev.name, state_path=ck["state_path"], step=step)
     else:
         training = await gen_mod.wait(
-            service.create_lora_training_client(base_model=args.base_model, rank=args.lora_rank))
-    dppo = await gen_mod.wait(service.create_custom_loss(loss_mod.dppo_tv, loss_mod.DPPO_INPUT_RANKS))
+            service.create_lora_training_client(
+                base_model=args.base_model, rank=args.lora_rank
+            )
+        )
+    dppo = await gen_mod.wait(
+        service.create_custom_loss(loss_mod.dppo_tv, loss_mod.DPPO_INPUT_RANKS)
+    )
     log("custom_loss", name=dppo.name, server_side=dppo.loss_id is not None)
     sampler = await gen_mod.wait(training.save_weights_and_get_sampling_client())
     generate_fn.set_policy(sampler, step)
@@ -357,18 +416,36 @@ async def main() -> None:
     done_reason = ""
 
     async def run_group(gid: int, sample) -> object:
-        log("group_start", group=gid, task=sample.instance_id, rev=sample.rev, policy=generate_fn._version)
+        log(
+            "group_start",
+            group=gid,
+            task=sample.instance_id,
+            rev=sample.rev,
+            policy=generate_fn._version,
+        )
         t0 = time.monotonic()
         group = await rollouter.run_group_rollouts(
-            generate_fn=generate_fn, sample=sample, group_id=gid,
-            group_size=group_size, sampling=sampling, renderer=renderer)
+            generate_fn=generate_fn,
+            sample=sample,
+            group_id=gid,
+            group_size=group_size,
+            sampling=sampling,
+            renderer=renderer,
+        )
         signal = run.signal(sample.instance_id, gid)
         rewards = [r.reward for r in group.rollouts]
-        log("group_end", group=gid, task=sample.instance_id, rev=sample.rev,
+        log(
+            "group_end",
+            group=gid,
+            task=sample.instance_id,
+            rev=sample.rev,
             secs=round(time.monotonic() - t0),
             rewards=[None if r is None or math.isnan(r) else r for r in rewards],
             finish=[r.diagnostics.get("finish_reason") for r in group.rollouts],
-            signal=(json.loads(signal.read_text())["direction"] if signal.exists() else None))
+            signal=(
+                json.loads(signal.read_text())["direction"] if signal.exists() else None
+            ),
+        )
         for i in range(group_size):
             generate_fn.forget(f"group={gid}/rollout={i}")
         return group
@@ -391,11 +468,25 @@ async def main() -> None:
             drawn[gid] = sample
             admitted.append(gid)
             for ev in rollouter.drain_training_data_events():
-                log("mix_reload", version=ev.get("source_version"), replaced=ev.get("replaced"),
-                    appended=ev.get("appended"), retired=ev.get("retired"))
-            log("draw", group=gid, task=sample.instance_id, rev=sample.rev,
-                mix_version=rollouter._train_dataset._mix_version, active=active, limit=active_limit)
-            inflight[gid] = asyncio.create_task(run_group(gid, sample), name=f"group-{gid}")
+                log(
+                    "mix_reload",
+                    version=ev.get("source_version"),
+                    replaced=ev.get("replaced"),
+                    appended=ev.get("appended"),
+                    retired=ev.get("retired"),
+                )
+            log(
+                "draw",
+                group=gid,
+                task=sample.instance_id,
+                rev=sample.rev,
+                mix_version=rollouter._train_dataset._mix_version,
+                active=active,
+                limit=active_limit,
+            )
+            inflight[gid] = asyncio.create_task(
+                run_group(gid, sample), name=f"group-{gid}"
+            )
 
     async def release(n: int) -> None:
         nonlocal active
@@ -405,17 +496,32 @@ async def main() -> None:
 
     async def billing() -> None:
         admin = tinker.AdminClient()
-        t_start = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
+        t_start = dt.datetime.now(dt.timezone.utc).replace(
+            minute=0, second=0, microsecond=0
+        )
         while not stop.is_set():
             try:
-                end = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+                end = dt.datetime.now(dt.timezone.utc).replace(
+                    minute=0, second=0, microsecond=0
+                ) + dt.timedelta(hours=1)
                 usage = await gen_mod.wait(admin.get_billing_usage(t_start, end))
-                mine = {sid for sid, s in usage.sessions.items()
-                        if (s.user_metadata or {}).get("run") == run.name}
-                billed = sum(e.estimated_cost_usd or 0.0 for e in usage.data if e.session_id in mine)
+                mine = {
+                    sid
+                    for sid, s in usage.sessions.items()
+                    if (s.user_metadata or {}).get("run") == run.name
+                }
+                billed = sum(
+                    e.estimated_cost_usd or 0.0
+                    for e in usage.data
+                    if e.session_id in mine
+                )
                 meter.reconcile(billed)
-                log("billing", billed_usd=round(billed, 4), meter_usd=meter.state()["meter_usd"],
-                    sessions=len(mine))
+                log(
+                    "billing",
+                    billed_usd=round(billed, 4),
+                    meter_usd=meter.state()["meter_usd"],
+                    sessions=len(mine),
+                )
             except Exception as e:  # noqa: BLE001 -- the meter alone still bounds spend
                 log("billing_unavailable", error=f"{type(e).__name__}: {e}"[:300])
                 return
@@ -426,8 +532,15 @@ async def main() -> None:
 
     async def watch_fds() -> None:
         while not stop.is_set():
-            layout.append_jsonl(run.trainer / "fds.jsonl", {
-                "stamp": layout.stamp(), "step": step, "active_groups": active, **_fds()})
+            layout.append_jsonl(
+                run.trainer / "fds.jsonl",
+                {
+                    "stamp": layout.stamp(),
+                    "step": step,
+                    "active_groups": active,
+                    **_fds(),
+                },
+            )
             try:
                 await asyncio.wait_for(stop.wait(), 60)
             except asyncio.TimeoutError:
@@ -439,8 +552,12 @@ async def main() -> None:
         done_reason = done_reason or "budget"
         stop.set()
 
-    tasks = [asyncio.create_task(admit()), asyncio.create_task(billing()),
-             asyncio.create_task(watch_budget()), asyncio.create_task(watch_fds())]
+    tasks = [
+        asyncio.create_task(admit()),
+        asyncio.create_task(billing()),
+        asyncio.create_task(watch_budget()),
+        asyncio.create_task(watch_fds()),
+    ]
     stop_waiter = asyncio.ensure_future(stop.wait())
     tasks.append(stop_waiter)
     batch: list = []
@@ -457,7 +574,9 @@ async def main() -> None:
                 continue
             gid = admitted[0]
             task = inflight[gid]
-            finished, _ = await asyncio.wait({task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED)
+            finished, _ = await asyncio.wait(
+                {task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED
+            )
             if task not in finished:
                 continue
             admitted.pop(0)
@@ -466,11 +585,20 @@ async def main() -> None:
             try:
                 group = task.result()
             except Exception as e:  # noqa: BLE001
-                log("group_failed", group=gid, task=sample.instance_id, error=f"{type(e).__name__}: {e}"[:300])
+                log(
+                    "group_failed",
+                    group=gid,
+                    task=sample.instance_id,
+                    error=f"{type(e).__name__}: {e}"[:300],
+                )
                 await release(1)
                 continue
-            versions = [t.min_policy_version for r in group.rollouts for t in r.turns
-                        if t.min_policy_version is not None]
+            versions = [
+                t.min_policy_version
+                for r in group.rollouts
+                for t in r.turns
+                if t.min_policy_version is not None
+            ]
             age = step - min(versions) if versions else 0
             if age > max_lag:
                 log("group_stale", group=gid, task=sample.instance_id, age=age)
@@ -500,14 +628,26 @@ async def main() -> None:
             t0 = time.monotonic()
             fb_out = None
             if data:
-                fb_out = await gen_mod.wait(training.forward_backward_custom(data, dppo))
+                fb_out = await gen_mod.wait(
+                    training.forward_backward_custom(data, dppo)
+                )
             await gen_mod.wait(training.optim_step(tinker.AdamParams(**adam)))
-            state = await gen_mod.wait(training.save_state(name=f"{run.name}-step{step}"))
-            sampler = await gen_mod.wait(training.save_weights_and_get_sampling_client())
+            state = await gen_mod.wait(
+                training.save_state(name=f"{run.name}-step{step}")
+            )
+            sampler = await gen_mod.wait(
+                training.save_weights_and_get_sampling_client()
+            )
             generate_fn.set_policy(sampler, step + 1)
-            layout.append_jsonl(run.trainer / "checkpoints.jsonl", {
-                "stamp": layout.stamp(), "step": step, "state_path": state.path,
-                "next_group": next_group})
+            layout.append_jsonl(
+                run.trainer / "checkpoints.jsonl",
+                {
+                    "stamp": layout.stamp(),
+                    "step": step,
+                    "state_path": state.path,
+                    "next_group": next_group,
+                },
+            )
             # Every state is ~1.1 GB with the optimizer, and the free tier closes the
             # training client once it is full (step 70, 2026-11-20). Keep every
             # --keep-every updates and the last two; delete the rest once the archive
@@ -515,31 +655,79 @@ async def main() -> None:
             # listed them in archived_states.jsonl. Unarchived states wait.
             states[step] = state.path
             archived_file = run.trainer / "archived_states.jsonl"
-            archived = ({json.loads(x)["state_path"] for x in archived_file.read_text().splitlines() if x}
-                        if archived_file.exists() else set())
+            archived = (
+                {
+                    json.loads(x)["state_path"]
+                    for x in archived_file.read_text().splitlines()
+                    if x
+                }
+                if archived_file.exists()
+                else set()
+            )
             for old in sorted(states):
-                if old > step - 2 or not (old + 1) % args.keep_every or states[old] not in archived:
+                if (
+                    old > step - 2
+                    or not (old + 1) % args.keep_every
+                    or states[old] not in archived
+                ):
                     continue
                 try:
-                    await gen_mod.wait(rest.delete_checkpoint_from_tinker_path(states[old]))
-                    layout.append_jsonl(run.trainer / "deleted_states.jsonl", {
-                        "stamp": layout.stamp(), "step": old, "state_path": states.pop(old)})
+                    await gen_mod.wait(
+                        rest.delete_checkpoint_from_tinker_path(states[old])
+                    )
+                    layout.append_jsonl(
+                        run.trainer / "deleted_states.jsonl",
+                        {
+                            "stamp": layout.stamp(),
+                            "step": old,
+                            "state_path": states.pop(old),
+                        },
+                    )
                 except Exception as e:  # noqa: BLE001 -- storage is not training; retry next step
-                    log("state_delete_failed", step=old, error=f"{type(e).__name__}: {e}"[:300])
-            record = {"stamp": layout.stamp(), "step": step, "groups": batch_groups,
-                      "revision_in_batch": revision_in_batch, **stats,
-                      "loss": getattr(fb_out, "loss", None) if fb_out else None,
-                      "metrics": getattr(fb_out, "metrics", None) if fb_out else None,
-                      "secs": round(time.monotonic() - t0), **meter.state()}
+                    log(
+                        "state_delete_failed",
+                        step=old,
+                        error=f"{type(e).__name__}: {e}"[:300],
+                    )
+            record = {
+                "stamp": layout.stamp(),
+                "step": step,
+                "groups": batch_groups,
+                "revision_in_batch": revision_in_batch,
+                **stats,
+                "loss": getattr(fb_out, "loss", None) if fb_out else None,
+                "metrics": getattr(fb_out, "metrics", None) if fb_out else None,
+                "secs": round(time.monotonic() - t0),
+                **meter.state(),
+            }
             layout.append_jsonl(run.trainer / "steps.jsonl", record)
-            log("step", step=step, groups=len(batch_groups), revision_in_batch=revision_in_batch,
-                samples=stats["samples"], sent=stats["samples_sent"],
-                train_tokens=stats["train_tokens_sent"], denom=denom,
-                metrics=record["metrics"], state_path=state.path, spent_usd=meter.state()["spent_usd"],
-                secs=record["secs"], **_fds())
-            counts = flow.poll(step=step)  # evolution_flow.jsonl: the loop's stall check
-            log("evolution_flow", step=step,
-                **{k.rsplit("/", 1)[1]: v for k, v in counts.items() if k.startswith("evolution/flow/")})
+            log(
+                "step",
+                step=step,
+                groups=len(batch_groups),
+                revision_in_batch=revision_in_batch,
+                samples=stats["samples"],
+                sent=stats["samples_sent"],
+                train_tokens=stats["train_tokens_sent"],
+                denom=denom,
+                metrics=record["metrics"],
+                state_path=state.path,
+                spent_usd=meter.state()["spent_usd"],
+                secs=record["secs"],
+                **_fds(),
+            )
+            counts = flow.poll(
+                step=step
+            )  # evolution_flow.jsonl: the loop's stall check
+            log(
+                "evolution_flow",
+                step=step,
+                **{
+                    k.rsplit("/", 1)[1]: v
+                    for k, v in counts.items()
+                    if k.startswith("evolution/flow/")
+                },
+            )
             step += 1
             await release(len(batch_groups))
             if args.max_steps and step >= args.max_steps:
@@ -550,7 +738,9 @@ async def main() -> None:
                 break
             batch, batch_groups, revision_in_batch = [], [], False
     finally:
-        done_reason = done_reason or ("budget" if meter.exhausted.is_set() else "stopped")
+        done_reason = done_reason or (
+            "budget" if meter.exhausted.is_set() else "stopped"
+        )
         stop.set()
         async with slots:
             slots.notify_all()
@@ -558,8 +748,13 @@ async def main() -> None:
             t.cancel()
         await asyncio.gather(*inflight.values(), *tasks, return_exceptions=True)
         meter.flush()
-        log("done", reason=done_reason, steps=step, cancelled_groups=sorted(inflight),
-            **meter.state())
+        log(
+            "done",
+            reason=done_reason,
+            steps=step,
+            cancelled_groups=sorted(inflight),
+            **meter.state(),
+        )
 
 
 if __name__ == "__main__":

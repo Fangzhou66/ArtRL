@@ -22,12 +22,14 @@ configuration also works with `--seed-config FILE`.
 2. **Daytona API key (`DAYTONA_API_KEY`)**: required for isolated task sandboxes.
    Export it in your shell **and** write `DAYTONA_API_KEY=...` to `~/.config/daytona/env`
    (the trainer runs as a systemd user unit and reads it from there).
-3. **Claude API key (`ANTHROPIC_API_KEY`)**: required by the task-rewriting coding
-   agent (`claude` CLI on `PATH`; override model with `EVOLVE_CLAUDE_MODEL`, and
-   optionally set `ANTHROPIC_BASE_URL`).
-4. **OpenAI-compatible endpoint** (for loop chat calls & fallback sessions):
-   `SYNTH_API_BASE`, `SYNTH_MODEL`, and `SYNTH_ENV_FILE` containing `OPENAI_API_KEY=...`,
-   with `codex` and `jq` on `PATH`.
+3. **Rewriter credential**: `ANTHROPIC_API_KEY` for the task-rewriting Claude Code,
+   as in the paper run (`claude` CLI on `PATH`; override model with
+   `EVOLVE_CLAUDE_MODEL`, and optionally set `ANTHROPIC_BASE_URL`), or else a
+   Claude Code subscription sign-in or a Codex ChatGPT sign-in (see
+   [Rewriter sign-in](#rewriter-sign-in-hosts-without-systemd-b300)).
+4. **OpenAI-compatible endpoint** (optional; where a refused Claude session goes):
+   `SYNTH_API_BASE`, `SYNTH_MODEL`, and `SYNTH_ENV_FILE` containing `OPENAI_API_KEY=...`.
+   `codex` and `jq` on `PATH` either way.
 5. **Disk & W&B**: ~102 GB per checkpoint on host-local `--ckpt-root` (keeps last 2
    and every 20th), plus `wandb login`.
 
@@ -60,6 +62,76 @@ recognizes the original TB2.1 file and the updated file. The updated file
 keeps the archived Debian security repository in the environments and test
 setup for `qemu-startup` and `qemu-alpine-ssh`. The other 87 rows are
 unchanged. An unknown digest generates a warning.
+
+### Rewriter sign-in and hosts without systemd
+
+The rewriter needs one of three credentials. `repro_9b.sh` takes the first one
+available and prints which (`--rewriter auto`, the default); `--rewriter NAME`
+names one:
+
+| `--rewriter` | Credential | Agent |
+|---|---|---|
+| `claude` | `ANTHROPIC_API_KEY` (the paper run's) | Claude Code, `--bare` |
+| `claude-account` | Claude Code's subscription sign-in (`claude`, then `/login`), in `CLAUDE_CONFIG_DIR`, `~/.claude` or `EVOLVE_CLAUDE_ACCOUNT_HOME` | Claude Code |
+| `codex` | the codex CLI's ChatGPT sign-in (`codex login`), in `~/.codex` or `EVOLVE_CODEX_ACCOUNT_HOME`; model from its `config.toml` or `--codex-model` | Codex |
+
+The prompts, teacher memory and blind verifier are the recipe's in all three; the
+Claude rewriters run the recipe's Opus 5.5. With `SYNTH_ENV_FILE`, `SYNTH_API_BASE`
+and `SYNTH_MODEL` set, a Claude session refused on policy grounds goes once to that
+OpenAI-compatible endpoint, as in the paper run; without them it is not rerouted.
+
+On a host without a systemd user session (`systemctl --user` cannot reach a
+manager), `start.sh` starts the trainer and the evolve loop as detached processes
+(`setsid`) instead of user units. Their pids are in `<root>/train.pid` and
+`<root>/evolution/loop.pid`, and the launcher's output is in
+`<root>/train-launch.log`. They outlive the shell that started them, but not a
+reboot. `ART_RL_NO_SYSTEMD=1` selects this path on a host that has a manager.
+
+### One 8-GPU B300 host
+
+The paper run used 16 hosts; one 8-GPU host runs the same recipe and batch with
+`--trainer-gpus 3`: GPUs 0-2 train (FSDP 3), GPUs 3-6 are four rollout
+generators, and GPU 7 runs the TB2.1 evaluation. Steps take longer than on the
+paper's 16 hosts.
+
+One 8-GPU B300 host is not really enough for this recipe yet: it runs, but with
+far less rollout concurrency than the paper's 64 generators, so training is slow.
+Scale up the GPUs if you can, or stay tuned for further optimization. Questions
+or problems: yichuan_wang@berkeley.edu.
+
+```bash
+# Kernels compile at first use and need an nvcc matching its CUDA headers (below).
+CUDA_HOME=$(bash tmax/runbook/cuda_home.sh /abs/venv /abs/cuda-13.0)
+
+bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
+    --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt \
+    --trainer-gpus 3 --cuda-home "$CUDA_HOME" --dry-run   # then without --dry-run
+```
+
+Two things differ from the paper's hosts, and both fail only once the engines
+are up, so they are checked before launch:
+
+- **Generation backend.** B300 needs `SWE_GEN_BACKEND=vllm_native`; the script
+  sets it when it sees a B300 (`--gen-backend` overrides).
+- **CUDA toolkit.** FlashInfer and vLLM compile kernels with `CUDA_HOME`'s `nvcc`
+  against the headers next to it, and CCCL refuses a pair of different versions.
+  An older `nvcc` on `PATH` (a conda CUDA 12.8) cannot target B300's `sm_103a`,
+  and the venv's CUDA wheels can pair `nvcc` 13.4 with 13.0 headers; either way
+  the TB2.1 eval engine dies on its first FlashInfer build. `cuda_home.sh` builds
+  a matching toolkit outside the venv, and `repro_9b.sh --cuda-home` checks it.
+
+Tuned for this host, and only on B300: the paper ran about 30 rollouts per H100
+generator, and a B300's KV cache holds far more, so `repro_9b.sh` gives each
+generator and the eval GPU as many rollouts as its KV cache holds at
+`--avg-context` tokens each (default 51200): about 126 each, 504 rollouts over the
+four generators, with `SWE_MAX_NUM_SEQS` raised to match. This is an estimate, not
+part of the recipe; `--rollout-concurrency` and `--eval-concurrency` set the
+numbers outright, and vLLM's own figure is the `GPU KV cache size` line in the
+run's `stdout.log`. Each rollout and each rewrite holds a Daytona sandbox, so the
+account must allow about 730 at once.
+
+A 9B checkpoint is about 100 GB. One is written every 2 steps and the last two
+plus every 20th are kept, about 2.2 TB over 400 steps: size `--ckpt-root` for it.
 
 ## Multi-node launch (Slurm / Monarch TCP)
 
@@ -128,3 +200,9 @@ default:
   rather than scored 0 (OOM kills still score 0);
 - expanded self-destruct rules prevent agent commands from killing the sandbox;
 - grading guards the Daytona working directory.
+
+## Getting help
+
+We really care whether you can replay and reproduce our work. If you cannot, or run into
+any difficulty along the way, please contact [Yichuan Wang](https://yichuan-w.github.io/)
+and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).

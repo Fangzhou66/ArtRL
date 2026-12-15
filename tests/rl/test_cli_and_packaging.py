@@ -44,9 +44,20 @@ class TestPyprojectPackaging:
         assert project["requires-python"] == ">=3.12"
         assert project["dependencies"] == []
         assert project["scripts"]["art-rl"] == "art_rl.cli:main"
+        assert project["authors"] == [{"name": "ArtRL Contributors"}]
+        assert "Typing :: Typed" in project["classifiers"]
+        assert data["project"]["urls"]["Homepage"] == "https://artrl.ai/"
 
         extras = project["optional-dependencies"]
-        assert {"evolve", "tinker", "dev"} <= set(extras)
+        assert {
+            "evolve",
+            "tinker",
+            "math",
+            "swe",
+            "dev",
+            "torchtitan",
+            "all",
+        } <= set(extras)
 
         assert {
             "pyyaml",
@@ -103,9 +114,19 @@ class TestPyprojectPackaging:
         find_cfg = setuptools_cfg["packages"]["find"]
         assert "." in find_cfg["where"]
         assert "backbone/torchtitan/core" in find_cfg["where"]
-        for pattern in ("art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"):
+        for pattern in (
+            "art_rl*",
+            "backbone*",
+            "evolve*",
+            "harness*",
+            "tmax*",
+            "torchtitan*",
+        ):
             assert pattern in find_cfg["include"]
         assert "backbone.torchtitan.core*" in find_cfg["exclude"]
+        assert "evolve.tests*" in find_cfg["exclude"]
+        assert setuptools_cfg["package-data"]["art_rl"] == ["py.typed"]
+        assert (REPO_ROOT / "art_rl" / "py.typed").is_file()
 
 
 class TestCliBasicsAndInfo:
@@ -174,7 +195,15 @@ class TestCliBasicsAndInfo:
         assert secret_anthropic not in captured.err
         assert f"art-rl {art_rl.__version__}" in captured.out
         assert "backbone/torchtitan/core/torchtitan" in captured.out
-        for extra in ("evolve", "tinker", "math", "dev", "torchtitan-gpu"):
+        for extra in (
+            "evolve",
+            "tinker",
+            "math",
+            "swe",
+            "dev",
+            "torchtitan",
+            "torchtitan-gpu",
+        ):
             assert extra in captured.out
         assert "TINKER_API_KEY" in captured.out
         assert "DAYTONA_API_KEY" in captured.out
@@ -198,7 +227,9 @@ class TestCliBasicsAndInfo:
             "evolve",
             "tinker",
             "math",
+            "swe",
             "dev",
+            "torchtitan",
             "torchtitan-gpu",
         }
 
@@ -296,7 +327,9 @@ class TestCliDispatchAndMissingExtras:
             sys.executable,
             "-m",
             "pytest",
-            "examples/math_tinker_free",
+            "examples/swe_tinker_free",
+            "examples/quickstart_rewrite",
+            "backbone/torchtitan/rl/examples/countdown/test_countdown.py",
             "-q",
         ]
 
@@ -503,8 +536,8 @@ class TestCliDispatchAndMissingExtras:
         ]
 
 
-class TestEvolveRunLoopAlias:
-    def test_run_loop_delegates_to_evolve_ondella_main(
+class TestEvolveRunLoopDispatch:
+    def test_run_loop_defaults_to_rewrite_pipeline_and_reproduce_opts_in(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         run_loop_path = REPO_ROOT / "evolve" / "run_loop.py"
@@ -515,15 +548,29 @@ class TestEvolveRunLoopAlias:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
 
-        called: list[str] = []
-        fake_ondella = types.ModuleType("evolve_ondella")
-        fake_ondella.main = lambda: called.append("called")  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "evolve_ondella", fake_ondella)
+        called: list[tuple[str, list[str]]] = []
+        fake_pipeline = types.ModuleType("rewrite_pipeline")
+        fake_pipeline.main = lambda rest=(): (  # type: ignore[attr-defined]
+            called.append(("pipeline", list(rest))) or 0
+        )
+        fake_pipeline.apply_reproduce_defaults = lambda scale: (  # type: ignore[attr-defined]
+            called.append(("defaults", [scale])) or {}
+        )
+        fake_repro = types.ModuleType("reproduce_loop")
+        fake_repro.main = lambda: called.append(("reproduce", list(sys.argv[1:])))  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "rewrite_pipeline", fake_pipeline)
+        monkeypatch.setitem(sys.modules, "reproduce_loop", fake_repro)
 
         evolve_dir = str((REPO_ROOT / "evolve").resolve())
         cleaned_path = [p for p in sys.path if Path(p).resolve() != Path(evolve_dir)]
         monkeypatch.setattr(sys, "path", cleaned_path)
 
-        module.main()
-        assert called == ["called"]
+        with pytest.raises(SystemExit) as exc:
+            module.main(["--root", "/tmp/exp", "--once"])
+        assert exc.value.code == 0
+        assert called == [("pipeline", ["--root", "/tmp/exp", "--once"])]
         assert evolve_dir in sys.path
+
+        called.clear()
+        module.main(["--reproduce", "--reproduce-scale", "35b", "--once"])
+        assert called == [("defaults", ["35b"]), ("reproduce", ["--once"])]

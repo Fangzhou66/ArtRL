@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 """A rewrite that keeps the instruction but drops tests or checks
-(check_removal_gate.py, wired into evolve_ondella.handle)."""
+(check_removal_gate.py, wired into reproduce_loop.handle)."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_removal_gate as gate
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 
-FULL = '''
+FULL = """
 import subprocess
 
 def test_api():
@@ -38,15 +38,17 @@ class TestNginx:
         self.assertIn("daemon off", conf())
         with pytest.raises(ValueError):
             parse("")
-'''
-FEWER = '''
+"""
+FEWER = """
 def test_api():
     assert get("/tasks") == 200
-'''
+"""
 RENAMED = FULL.replace("def test_ports", "def test_ports_open")
 
 
-def _pkg(path: Path, instruction: str, tests: str | None = None, test_sh: str = "pytest\n") -> Path:
+def _pkg(
+    path: Path, instruction: str, tests: str | None = None, test_sh: str = "pytest\n"
+) -> Path:
     (path / "tests").mkdir(parents=True)
     (path / "instruction.md").write_text(instruction)
     (path / "tests" / "test.sh").write_text(test_sh)
@@ -102,14 +104,18 @@ def test_rename_or_added_tests_pass(tmp_path):
 def test_removal_spread_over_revisions_is_caught_against_the_original(tmp_path):
     original = _pkg(tmp_path / "r0", "x", FULL)
     parent = _pkg(tmp_path / "r1", "y", FEWER)  # r1 changed the text and narrowed
-    rewrite = _pkg(tmp_path / "r2", "x", FEWER)  # r2 restored r0's text, kept r1's tests
+    rewrite = _pkg(
+        tmp_path / "r2", "x", FEWER
+    )  # r2 restored r0's text, kept r1's tests
     v = gate.check(rewrite, parent=parent, original=original)
     assert v["parent"]["skipped"] == "instruction_changed"
     assert v["ok"] is False and v["why"].startswith("vs original")
 
 
 def test_non_python_or_unparsable_tests_are_never_rejected(tmp_path):
-    parent = _pkg(tmp_path / "p", "x", None, test_sh="grep -q ok out\ngrep -q two out\n")
+    parent = _pkg(
+        tmp_path / "p", "x", None, test_sh="grep -q ok out\ngrep -q two out\n"
+    )
     rewrite = _pkg(tmp_path / "r", "x", None, test_sh="true\n")
     assert gate.check(rewrite, parent=parent)["parent"]["skipped"] == "unparsed"
     broken = _pkg(tmp_path / "b", "x", "def test_(:\n")
@@ -133,8 +139,6 @@ def _loop(tmp_path, monkeypatch, *, instruction: str | None, tests: str, mode: s
     """A root whose r0 has FULL tests, and an easier rewrite writing ``tests``
     (and ``instruction`` when given) through the real handle()."""
     root = tl._root(tmp_path, monkeypatch)
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
-    monkeypatch.setattr(od, "EASIER_GRADER_REPLAY", False)
     monkeypatch.setattr(od, "TEST_REMOVAL_GATE", mode)
     seed = root.data / "sources" / "tw-extract" / "tasks" / "tw_a"
     (seed / "tests" / "test_outputs.py").write_text(FULL)
@@ -167,7 +171,9 @@ def test_loop_record_only_keeps_the_rewrite(tmp_path, monkeypatch):
 
 
 def test_loop_accepts_a_narrowed_instruction(tmp_path, monkeypatch):
-    h = _loop(tmp_path, monkeypatch, instruction="Only the API.\n", tests=FEWER, mode="reject")
+    h = _loop(
+        tmp_path, monkeypatch, instruction="Only the API.\n", tests=FEWER, mode="reject"
+    )
     assert h["status"] == "accepted"
 
 
@@ -183,25 +189,29 @@ def test_pytest_ini_patterns_and_helper_checks_count(tmp_path):
         + "".join(f"\ndef check_{i}():\n    _helper()\n" for i in range(4))
     )
     rewrite = _pkg(tmp_path / "r", "x", checks_style)
-    (rewrite / "tests" / "pytest.ini").write_text("[pytest]\npython_functions = check_*\n")
+    (rewrite / "tests" / "pytest.ini").write_text(
+        "[pytest]\npython_functions = check_*\n"
+    )
     assert gate.inventory(rewrite)["checks"] == 6
     assert gate.check(rewrite, parent=parent)["ok"] is True
 
 
 def test_script_style_rewrite_is_recorded_not_rejected(tmp_path):
     parent = _pkg(tmp_path / "p", "x", FULL)
-    rewrite = _pkg(tmp_path / "r", "x", "def main():\n    import sys\n    sys.exit(0)\n")
+    rewrite = _pkg(
+        tmp_path / "r", "x", "def main():\n    import sys\n    sys.exit(0)\n"
+    )
     v = gate.check(rewrite, parent=parent)
     assert v["ok"] is True and v["parent"]["skipped"] == "restructured"
 
 
-HEALTH = '''
+HEALTH = """
 def test_health_endpoint():
     assert get("/health") == 200
 
 def test_report_written():
     assert open("/app/report.json").read()
-'''
+"""
 
 
 def test_changed_instruction_records_a_dropped_test_it_still_names(tmp_path):

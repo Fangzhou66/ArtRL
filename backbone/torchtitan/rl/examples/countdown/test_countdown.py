@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 
@@ -149,7 +150,8 @@ def test_cli_author(backend, monkeypatch, tmp_path):
         assert cmd[0] == backend
         assert "--model" in cmd and "test-model" in cmd
         assert "WANDB_API_KEY" not in kwargs["env"]
-        assert item["kind"] in kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
+        assert item["kind"] in prompt
         result = json.dumps([candidate])
         if backend == "claude":
             result = json.dumps({"result": result, "total_cost_usd": 0.01})
@@ -217,7 +219,7 @@ def test_calibrated_cli_uses_only_training_history(tmp_path, monkeypatch):
     (tmp_path / "val_results.jsonl").write_text("VALIDATION_SECRET")
 
     def run(cmd, **kwargs):
-        prompt = kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
         assert "VALIDATION_SECRET" not in prompt
         assert "MISSING_OPERAND" in prompt and '"recent_mean": 3.0' in prompt
         assert '"label": "peer"' in prompt
@@ -271,7 +273,7 @@ def test_trace_cli_reads_rollouts_and_memory_not_validation(cli, tmp_path, monke
     (tmp_path / "val_results.jsonl").write_text("VALIDATION_SECRET")
 
     def run(cmd, **kwargs):
-        prompt = kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
         assert "VALIDATION_SECRET" not in prompt
         assert "STUDENT_TRACE" in prompt and '"target": 30' in prompt
         assert '"mixed_peers": [{"numbers": [2, 3, 5, 7]' in prompt
@@ -287,3 +289,60 @@ def test_trace_cli_reads_rollouts_and_memory_not_validation(cli, tmp_path, monke
         "trace", [item], tmp_path / "author/sessions/00001", None, 60, cli
     )
     assert chosen["task"]["target"] == 17 and item["past"][0]["target"] == 30
+
+
+def test_countdown_author_supports_prompt_override(tmp_path, monkeypatch):
+    item = dict(id="1", label="1", rev=0, kind="all_pass", numbers=[2, 3, 4], target=24)
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(kwargs["input"])
+        return author.subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=json.dumps(
+                [
+                    {
+                        "id": "1",
+                        "numbers": [2, 3, 4, 5],
+                        "target": 29,
+                        "solution": "2+3+4*6",
+                    }
+                ]
+            ),
+        )
+
+    monkeypatch.setattr(author.subprocess, "run", fake_run)
+    author.cli_author(
+        "codex",
+        [item],
+        tmp_path / "author/sessions/00002",
+        None,
+        30,
+        prompt_override="CUSTOM_COUNTDOWN_HEURISTIC {items}",
+    )
+    assert seen and "CUSTOM_COUNTDOWN_HEURISTIC" in seen[0]
+
+
+def test_author_falls_back_to_cli_default_model(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_cli_author(backend, items, session, model, timeout, cli):
+        calls.append(model)
+        return {}, {"returncode": 1 if model else 0}
+
+    monkeypatch.setattr(author, "cli_author", fake_cli_author)
+    args = argparse.Namespace(
+        root=tmp_path,
+        author="trace",
+        model="retired-model",
+        timeout=1,
+        cli="codex",
+        seed=0,
+    )
+    a = author.Author(args)
+    a.run_batch([])
+    a.run_batch([])
+    # one failed pinned call, one retry on the default, then the default only
+    assert calls == ["retired-model", None, None]
+    assert args.model is None

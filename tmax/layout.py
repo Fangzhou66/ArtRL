@@ -567,11 +567,7 @@ class Run:
     def advisories(self) -> Path:
         return self.path / "advisories"
 
-    def rollout_record(
-        self, task: str, group: int, idx: int, *, student_try: bool = False
-    ) -> Path:
-        if student_try:
-            return self.path / "student_tries" / safe(task) / f"g{group}-r{idx}.jsonl"
+    def rollout_record(self, task: str, group: int, idx: int) -> Path:
         root = self.validation_rollouts if group < 0 else self.rollouts
         return root / safe(task) / f"g{group}-r{idx}.jsonl"
 

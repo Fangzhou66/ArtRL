@@ -2,12 +2,12 @@
 
 The model must reach a target using every supplied number exactly once with
 addition, subtraction, multiplication and division. A local checker gives each
-completion a binary reward. The same trainer runs both arms. ART-RL adds an
-asynchronous process that rewrites tasks while the trainer keeps sampling.
+completion a binary reward. The same trainer runs both arms. ArtRL adds an
+asynchronous Improver that rewrites tasks while the trainer keeps sampling.
 
 > **Disclaimer.** This example is not a contribution of the paper, and its
 > experiments are small and not run with the paper's rigour (one model size,
-> a few seeds, short runs). It is a quick start that shows how ART-RL works
+> a few seeds, short runs). It is a quick start that shows how ArtRL works
 > end to end on a task that needs no sandbox, in about 20 minutes.
 
 ## Setup
@@ -28,20 +28,23 @@ export PATH="$CUDA_HOME/bin:$PATH"
 export CD_MODEL="$(hf download Qwen/Qwen3-0.6B --revision c1899de289a04d12100db370d81485cdf75e47ca)"
 ```
 
-You can point `CD_MODEL` at an existing local checkpoint instead. For ART-RL,
+You can point `CD_MODEL` at an existing local checkpoint instead. For ArtRL,
 install the Codex CLI, run `codex login` and verify `codex login status`.
-We tested CLI 0.177.4 with the default model. The author sends tasks and sampled
-answers to Codex in an ephemeral, read-only session per batch. Usage limits or
-charges may apply. The CLI does not report dollar cost here. Fixed-task RL
-requires no author credentials.
+The reported numbers use CLI 0.177.4 (`npm install -g @openai/codex@0.177.4`)
+with model `gpt-6.3-astra`, which `demo.sh` pins. If that model is retired, the
+Improver falls back to the CLI default; it runs, but results may differ from ours.
+Without Codex, `demo.sh` uses Claude Code, which also may differ. The Improver
+sends tasks and sampled answers to Codex in an ephemeral, read-only session per
+batch. Usage limits or charges may apply. The CLI does not report dollar cost
+here. Fixed-task RL requires no author credentials.
 
-## Run the demo: ART-RL vs Fixed-task RL in 80 steps
+## Run the demo: ArtRL vs Fixed-task RL in 80 steps
 
 After setup, run the paired demo from the repository root. It prepares both
 arms, trains them, and prints the report and the paired comparison. With
 `ART_GPUS` set, the two arms run concurrently in about 20 minutes on B300s;
 without it, they run one after the other. A single GPU can host a trainer and
-its generator together (`RL_GPUS=0,0`). The ART-RL arm needs a logged-in Codex
+its generator together (`RL_GPUS=0,0`). The ArtRL arm needs a logged-in Codex
 CLI (`codex login status`).
 
 ```bash
@@ -54,7 +57,7 @@ RL_GPUS=0,0 ART_GPUS=1,1 "$D/demo.sh" "$OUT"
 tasks, which Qwen3-0.6B solves about 1% of the time. Each arm takes 80 SGD
 updates of 16 groups x 8 completions (about 10 epochs over the pool), with the
 gradient norm clipped at 1.0. Fixed-task RL trains on the pool as given. In
-ART-RL, the `trace` author rewrites every task that comes back 0/8 or 8/8; a
+ArtRL, the `trace` Improver rewrites every task that comes back 0/8 or 8/8; a
 rewrite replaces the task in place and is drawn again at its turn in the next
 epoch, as in the terminal-agent runs (no re-insertion). Evaluation uses 128
 held-out problems each with four, five and six numbers, four samples per
@@ -62,7 +65,7 @@ problem at temperature 1, every 10 steps.
 
 **Result of `demo.sh`** (seed 42). Pass@1 at step 80:
 
-| Held-out set | Fixed-task RL | ART-RL | Paired difference (95% CI) |
+| Held-out set | Fixed-task RL | ArtRL | Paired difference (95% CI) |
 | --- | ---: | ---: | ---: |
 | 4 numbers | 41.4% | **62.1%** | +20.7 pp [+15.8, +25.8] |
 | 5 numbers (training size) | 14.3% | **27.5%** | +13.3 pp [+8.6, +18.2] |
@@ -71,9 +74,9 @@ problem at temperature 1, every 10 steps.
 | Step | 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 5 numbers, Fixed | 1.2 | 1.2 | 1.6 | 3.9 | 6.6 | 9.2 | 11.1 | 12.7 | 14.3 |
-| 5 numbers, ART-RL | 1.2 | 2.5 | 7.2 | 8.8 | 12.5 | 14.8 | 21.7 | 27.1 | 27.5 |
+| 5 numbers, ArtRL | 1.2 | 2.5 | 7.2 | 8.8 | 12.5 | 14.8 | 21.7 | 27.1 | 27.5 |
 | 6 numbers, Fixed | 0.0 | 0.6 | 1.0 | 2.0 | 3.3 | 4.1 | 3.7 | 6.6 | 7.2 |
-| 6 numbers, ART-RL | 0.0 | 0.8 | 2.7 | 4.1 | 5.1 | 5.9 | 8.4 | 17.4 | 16.4 |
+| 6 numbers, ArtRL | 0.0 | 0.8 | 2.7 | 4.1 | 5.1 | 5.9 | 8.4 | 17.4 | 16.4 |
 
 The same setting over three seeds (separate runs of the same configuration):
 
@@ -187,3 +190,30 @@ The [report](report.py) joins `trainer/training_lineage/samples.jsonl` with
 `events.jsonl` by sample revision and uses occurrence IDs to match selected
 groups to trained groups, excluding prefetches. Proposed changes are in
 `author/ledger.jsonl` and publications in `author/publish.jsonl`.
+## Other entry points
+
+**Pipeline check (about 8 minutes).** `smoke.sh` trains one arm for 25 steps
+on the 4-number pool and, for ART-RL, fails if no rewritten group reached an
+optimizer step. Its 32-problem validation sets are a plumbing check, not a
+comparison.
+
+```bash
+D=backbone/torchtitan/rl/examples/countdown
+OUT="$HOME/experiments/countdown-smoke-$(date +%s)"
+RL_GPUS=0,1 "$D/smoke.sh" "$OUT/art" artrl
+```
+
+**Custom runs.** `prepare.py` builds roots and `run.sh` runs one arm on one
+root with any author: `--author trace` (the demo), `calibrated`, `codex`,
+`claude` (the low-level default) or `rule` (local, no model). The `CD_*`
+knobs are listed in [`config_registry.py`](config_registry.py).
+
+```bash
+D=backbone/torchtitan/rl/examples/countdown
+OUT="$HOME/experiments/countdown-long-$(date +%s)"
+export CD_STEPS=600 CD_PROMPTS=32 CD_SEED=42 CD_VAL_INTERVAL=50 CD_VAL_K=4
+python -m backbone.torchtitan.rl.examples.countdown.prepare "$OUT/fixed" "$OUT/art" --val4 256 --val5 256
+RL_GPUS=0,1 "$D/run.sh" "$OUT/fixed" fixed
+RL_GPUS=0,1 CD_TRAIN_FEEDBACK=1 "$D/run.sh" "$OUT/art" artrl --author trace --batch 8 --parallel 4
+python -m backbone.torchtitan.rl.examples.countdown.report "$OUT/fixed" "$OUT/art"
+```

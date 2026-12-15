@@ -18,32 +18,55 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
-import pytest
 import lineage_policy as lp
+import pytest
+import reproduce_loop as od
 import test_evolve_lineage as tl
 from tmax import layout, rollout_record
 
-BUILD_ERROR = "Step 4/9 : RUN pip install foo\nERROR: No matching distribution found for foo\n"
+BUILD_ERROR = (
+    "Step 4/9 : RUN pip install foo\nERROR: No matching distribution found for foo\n"
+)
 
 
-def _revert_signal(root: layout.Root, *, group: int, rev: int, run: str = tl.RUN) -> str:
+def _revert_signal(
+    root: layout.Root, *, group: int, rev: int, run: str = tl.RUN
+) -> str:
     """A whole group that failed at sandbox setup, and the revert signal the
     trainer writes for it: the same keys as any signal, nothing scored."""
     r = root.run(run)
     for i in range(2):
         rollout_record.write_record(
             r.rollout_record("tw_a", group, i),
-            {"task": "tw_a", "rev": rev, "run": run, "group": group, "rollout": i,
-             "reward": None, "infra_failed": True, "error": "DaytonaError: BUILD_FAILED"},
+            {
+                "task": "tw_a",
+                "rev": rev,
+                "run": run,
+                "group": group,
+                "rollout": i,
+                "reward": None,
+                "infra_failed": True,
+                "error": "DaytonaError: BUILD_FAILED",
+            },
             [],
         )
     layout.write_json_atomic(
         r.signal("tw_a", group),
-        {"task": "tw_a", "rev": rev, "version": None, "run": run, "group": group,
-         "direction": "revert", "solved": 0, "total": 0, "created": "20260905-101500Z",
-         "attempts": [], "reason": "build_failed", "failed_groups": [group - 1, group],
-         "build_error_tail": BUILD_ERROR},
+        {
+            "task": "tw_a",
+            "rev": rev,
+            "version": None,
+            "run": run,
+            "group": group,
+            "direction": "revert",
+            "solved": 0,
+            "total": 0,
+            "created": "20260905-101500Z",
+            "attempts": [],
+            "reason": "build_failed",
+            "failed_groups": [group - 1, group],
+            "build_error_tail": BUILD_ERROR,
+        },
     )
     return layout.signal_id(run, "tw_a", group)
 
@@ -61,7 +84,9 @@ def _history(root: layout.Root) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in sorted(root.mix.history.iterdir())}
 
 
-def _assert_reverted(root: layout.Root, before: dict[str, bytes], harder: dict, sid: str) -> None:
+def _assert_reverted(
+    root: layout.Root, before: dict[str, bytes], harder: dict, sid: str
+) -> None:
     task = root.evolution.task("tw_a")
     # The mix: a new version whose row is r2, a copy of r0's package.
     assert task.latest_rev() == 2
@@ -96,7 +121,11 @@ def _assert_reverted(root: layout.Root, before: dict[str, bytes], harder: dict, 
     assert meta["build_failed"] == 1 and meta["result_rev"] == 2
     assert meta["build_error_tail"] == BUILD_ERROR
     assert meta["signal_reason"] == "build_failed"
-    assert meta["failed_groups"] == bf["failed_groups"] == [int(sid.rsplit("g", 1)[1]) - 1, int(sid.rsplit("g", 1)[1])]
+    assert (
+        meta["failed_groups"]
+        == bf["failed_groups"]
+        == [int(sid.rsplit("g", 1)[1]) - 1, int(sid.rsplit("g", 1)[1])]
+    )
     assert bf["reason"] == "build_failed"
     # The ledger closes the signal on the revert.
     line = od.load_ledger(root)[sid]
@@ -104,7 +133,9 @@ def _assert_reverted(root: layout.Root, before: dict[str, bytes], harder: dict, 
     assert line["rewrite"] == f"tasks/tw_a/{fold['rewrite']}"
 
 
-def test_revert_signal_goes_back_to_the_last_revision_that_builds(tmp_path, monkeypatch):
+def test_revert_signal_goes_back_to_the_last_revision_that_builds(
+    tmp_path, monkeypatch
+):
     root = tl._root(tmp_path, monkeypatch)
     monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
     tl._stub(monkeypatch)
@@ -123,9 +154,7 @@ def test_revert_signal_goes_back_to_the_last_revision_that_builds(tmp_path, monk
     assert root.mix.live.stat().st_ino != live_inode
     _assert_reverted(root, before, harder, sid)
 
-    # Not paused: the next signal on r2 is rewritten as usual, even with the
-    # retire rule on (its pause applies to retire copies only).
-    monkeypatch.setenv("EVOLVE_RETIRE_AFTER_MISSES", "3")
+    # Not paused: the next signal on r2 is rewritten as usual.
     tl._signal(root, group=30, rev=2)
     nxt = od._replay_signal(root, f"{tl.RUN}/tw_a--g30")
     assert od._defer_reason(root, nxt) is None
@@ -135,7 +164,13 @@ def test_revert_signal_goes_back_to_the_last_revision_that_builds(tmp_path, monk
 
 def test_revert_target_skips_revisions_that_failed_to_build() -> None:
     def fold(to, rewrite, **kw):
-        return {"event": "fold", "from_rev": to - 1, "to_rev": to, "rewrite": rewrite, **kw}
+        return {
+            "event": "fold",
+            "from_rev": to - 1,
+            "to_rev": to,
+            "rewrite": rewrite,
+            **kw,
+        }
 
     lineage = [fold(1, "rewrites/a--harder"), fold(2, "rewrites/b--harder")]
     assert lp.build_revert_target(lineage, 2) == 1
@@ -151,25 +186,26 @@ def test_revert_target_skips_revisions_that_failed_to_build() -> None:
     # r3, the copy of r1, fails itself: r1 is the same package, so r0.
     assert lp.build_revert_target(lineage[:4], 3) == 0
     assert lp.copy_source(lineage, 3) == 1
-    assert lp.build_failed_revs(lineage + [{"event": "build_failed", "rev": 3}]) == {1, 2, 3}
-    # A build revert is no retire.
-    assert lp.reverted_at(lineage, 3) is None
-    # r5, another copy of r1 (a retire), is the same package as r3: skipped.
-    retire = fold(5, "rewrites/f--revert", reverted_to=1, route="retire")
-    failed3 = [{"event": "build_failed", "rev": 3}]
-    assert lp.build_revert_target(lineage + [retire, fold(6, "rewrites/g--harder")] + failed3, 6) == 4
-    assert lp.reverted_at([fold(3, "rewrites/e--revert", reverted_to=1, route="retire")], 3) == 1
+    assert lp.build_failed_revs(lineage + [{"event": "build_failed", "rev": 3}]) == {
+        1,
+        2,
+        3,
+    }
 
 
 def test_revert_signal_with_nothing_to_go_back_to_is_deferred(tmp_path, monkeypatch):
     root = tl._root(tmp_path, monkeypatch)
     monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
     tl._stub(monkeypatch)
-    assert od._defer_reason(root, od._replay_signal(root, _revert_signal(root, group=5, rev=0))) == (
-        "revert: r0 has no earlier revision"
-    )
+    assert od._defer_reason(
+        root, od._replay_signal(root, _revert_signal(root, group=5, rev=0))
+    ) == ("revert: r0 has no earlier revision")
     _harder_to_r1(root)
-    h = od.handle(root, od._replay_signal(root, _revert_signal(root, group=20, rev=1)), declared={})
+    h = od.handle(
+        root,
+        od._replay_signal(root, _revert_signal(root, group=20, rev=1)),
+        declared={},
+    )
     od.fold(root, [h])
     od._close(root, h, dry=False)
     # r2 is the copy of r0 and fails as well: r0 is the same package.
@@ -187,7 +223,7 @@ def test_read_signal_accepts_revert(tmp_path, monkeypatch):
 
 
 def test_round_handles_a_revert_signal_and_drops_duplicate(tmp_path, monkeypatch):
-    """Smoke: one loop round (what ``evolve_ondella.py --once`` runs) handles a
+    """Smoke: one loop round (what ``reproduce_loop.py --once`` runs) handles a
     revert signal through discovery, the stall gate, dedupe, the fold and the
     closer, and drops a duplicate replay of the same group."""
     root = tl._root(tmp_path, monkeypatch)
@@ -268,11 +304,18 @@ def test_revert_row_takes_resources_and_pin_hook_from_the_target_as_published(
         current = 2
     # The row being replaced is resized and re-pinned by hand.
     _edit_live_row(
-        root, daytona_cpu=8, daytona_mem_gb=32, daytona_disk_gb=40,
+        root,
+        daytona_cpu=8,
+        daytona_mem_gb=32,
+        daytona_disk_gb=40,
         tmax={"pre_test_sh": "pin edited\n", "pretest_env_identity": "image:edited"},
     )
 
-    h = od.handle(root, od._replay_signal(root, _revert_signal(root, group=20, rev=current)), declared={})
+    h = od.handle(
+        root,
+        od._replay_signal(root, _revert_signal(root, group=20, rev=current)),
+        declared={},
+    )
     od.fold(root, [h])
     od._close(root, h, dry=False)
 
@@ -281,7 +324,9 @@ def test_revert_row_takes_resources_and_pin_hook_from_the_target_as_published(
     want = (
         {"daytona_cpu": 1, "daytona_mem_gb": 2, "daytona_disk_gb": 2}
         if target == 0
-        else {k: r1_row[k] for k in ("daytona_cpu", "daytona_mem_gb", "daytona_disk_gb")}
+        else {
+            k: r1_row[k] for k in ("daytona_cpu", "daytona_mem_gb", "daytona_disk_gb")
+        }
     )
     assert {k: md[k] for k in want} == want
     if target == 1:
@@ -345,7 +390,9 @@ def test_trainer_revert_signal_is_read_and_reverted(tmp_path, monkeypatch):
     assert task.latest_rev() == 2
     assert json.loads(root.mix.read_live())["metadata"]["rev"] == 2
     assert (task.rev(2) / "instruction.md").read_text() == tl.SEED["instruction.md"]
-    (bf,) = [e for e in layout.read_jsonl(task.lineage) if e.get("event") == "build_failed"]
+    (bf,) = [
+        e for e in layout.read_jsonl(task.lineage) if e.get("event") == "build_failed"
+    ]
     assert bf == {
         **bf,
         "rev": 1,
@@ -363,6 +410,8 @@ def test_revert_signal_with_an_unknown_reason_is_junk(tmp_path, monkeypatch):
     root = tl._root(tmp_path, monkeypatch)
     _build_failed_signal(root, rev=1, groups=[10, 11])
     path = root.run(tl.RUN).signal("tw_a", 11)
-    layout.write_json_atomic(path, {**json.loads(path.read_text()), "reason": "something_else"})
+    layout.write_json_atomic(
+        path, {**json.loads(path.read_text()), "reason": "something_else"}
+    )
     data, junk = od.read_signal(path)
     assert data is None and junk == "unknown revert reason 'something_else'"

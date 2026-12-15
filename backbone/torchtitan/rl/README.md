@@ -59,7 +59,7 @@ uv pip install torch vllm torchcomms  --pre \
 **NOTE:** The pre-built vLLM wheels are only compatible with CUDA 13.0, though they should work with most older CUDA versions. Alternatively, you can install the corresponding vLLM pre-built wheels directly from https://download.pytorch.org/whl/nightly/cu130, for example: `uv pip install vllm-1.0.0.dev20260219+cu130-<suffix>.whl`. Ensure the build version number (e.g., `dev20260219`) matches your PyTorch nightly installation.
 
 
-5. From the repository root, put the repository and the vendored core TorchTitan tree on `PYTHONPATH`. Monarch-spawned RL worker processes inherit this environment variable, so they import core `torchtitan` and this repository's packages:
+5. If you did not run an editable root install (`uv pip install -e ".[all]"`), put the repository and the vendored core TorchTitan tree on `PYTHONPATH` so Monarch-spawned RL worker processes import core `torchtitan` and this repository's packages (also see [`models/GDN_BITWISE_PARITY.md`](models/GDN_BITWISE_PARITY.md) and [`models/GDN_UNIFIED_PREFILL.md`](models/GDN_UNIFIED_PREFILL.md)):
 ```bash
 cd {your_local_art_rl_root_path}
 export PYTHONPATH="$PWD:$PWD/backbone/torchtitan/core:${PYTHONPATH:-}"

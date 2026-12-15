@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Unified, torch-free CLI for ART-RL (``art-rl``)."""
+"""Unified, torch-free CLI for ArtRL (``art-rl``)."""
 
 from __future__ import annotations
 
@@ -56,6 +56,14 @@ EXTRA_CHECKS: dict[str, tuple[tuple[str, str | None], ...]] = {
         ("tml-renderers", "tml_renderers"),
         ("math-verify", "math_verify"),
     ),
+    "swe": (
+        ("tinker", "tinker"),
+        ("torch", "torch"),
+        ("transformers", "transformers"),
+        ("datasets", "datasets"),
+        ("tml-renderers", "tml_renderers"),
+        ("daytona", "daytona"),
+    ),
     "dev": (
         ("pre-commit", "pre_commit"),
         ("pytest", "pytest"),
@@ -63,6 +71,13 @@ EXTRA_CHECKS: dict[str, tuple[tuple[str, str | None], ...]] = {
         ("expecttest", "expecttest"),
         ("flake8", "flake8"),
         ("pyrefly", None),
+    ),
+    "torchtitan": (
+        ("torch", "torch"),
+        ("torchdata", "torchdata"),
+        ("harbor", "harbor"),
+        ("litellm", "litellm"),
+        ("cloudpickle", "cloudpickle"),
     ),
     "torchtitan-gpu": (
         ("torch", "torch"),
@@ -111,7 +126,7 @@ ENV_KEYS_TO_CHECK: tuple[str, ...] = (
 
 
 def find_repo_root() -> Path:
-    """Locate the ART-RL checkout root directory."""
+    """Locate the ArtRL checkout root directory."""
     candidate = Path(__file__).resolve().parent.parent
     if (candidate / "pyproject.toml").is_file() or (candidate / "backbone").is_dir():
         return candidate
@@ -294,7 +309,15 @@ def _suite_invocation(repo_root: Path, suite: str) -> tuple[list[str], Path, boo
         ]
         return (targets, repo_root, False)
     if suite == "examples":
-        return (["examples/math_tinker_free"], repo_root, False)
+        return (
+            [
+                "examples/swe_tinker_free",
+                "examples/quickstart_rewrite",
+                "backbone/torchtitan/rl/examples/countdown/test_countdown.py",
+            ],
+            repo_root,
+            False,
+        )
     if suite == "core":
         return (
             ["tests/unit_tests"],
@@ -395,22 +418,44 @@ def _extract_root_arg(args: list[str]) -> tuple[Path | None, list[str]]:
     return root, rest
 
 
+def _is_reproduce_mode(args: list[str]) -> bool:
+    for idx, arg in enumerate(args):
+        if arg == "--reproduce" or arg == "--mode=reproduce":
+            return True
+        if arg == "--mode" and idx + 1 < len(args) and args[idx + 1] == "reproduce":
+            return True
+    return False
+
+
 def _cmd_evolve(repo_root: Path, extra_args: list[str]) -> int:
     script = repo_root / "evolve" / "run_loop.py"
-    if not script.is_file():
+    raw_args = _strip_leading_double_dash(extra_args)
+    reproduce_mode = _is_reproduce_mode(raw_args)
+    if script.is_file():
+        target = [sys.executable, str(script)]
+    elif _has_package("evolve", "evolve.run_loop"):
+        target = [sys.executable, "-m", "evolve.run_loop"]
+    else:
         print(
             f"Error: evolve loop entry point not found at {script}.\n"
-            "Run from a ART-RL checkout or install editable (`uv pip install -e .`).",
+            "Install art-rl (`uv pip install -e .`) or run from an ArtRL checkout.",
             file=sys.stderr,
         )
         return 1
-    root_dir, forwarded = _extract_root_arg(_strip_leading_double_dash(extra_args))
-    cmd = [sys.executable, str(script), *forwarded]
+
+    root_dir, stripped = _extract_root_arg(raw_args)
     env = _build_env(repo_root)
-    if root_dir is not None:
-        env["TRL_BASE"] = str(root_dir)
-    if "--dry" in forwarded:
-        env.setdefault("EVOLVE_REWRITE_BUDGET_SEC", "3600")
+    if reproduce_mode:
+        cmd = [*target, *stripped]
+        if root_dir is not None:
+            env["ART_RL_ROOT"] = str(root_dir)
+            env["TRL_BASE"] = str(root_dir)
+        if "--dry" in stripped:
+            env.setdefault("EVOLVE_REWRITE_BUDGET_SEC", "3600")
+    else:
+        cmd = [*target, *raw_args]
+        if root_dir is not None:
+            env["ART_RL_ROOT"] = str(root_dir)
     return _run_subprocess(cmd, env=env)
 
 
@@ -442,7 +487,7 @@ def _cmd_eval(repo_root: Path, extra_args: list[str]) -> int:
     if not script.is_file():
         print(
             f"Error: evaluation script not found at {script}.\n"
-            "Run from a ART-RL checkout or install editable (`uv pip install -e .`).",
+            "Run from an ArtRL checkout or install editable (`uv pip install -e .`).",
             file=sys.stderr,
         )
         return 1
@@ -494,7 +539,7 @@ def _build_parser() -> tuple[
 ]:
     parser = argparse.ArgumentParser(
         prog="art-rl",
-        description="ART-RL command-line interface (terminal-agent RL with an evolving task set).",
+        description="ArtRL command-line interface (terminal-agent RL with an online Improver).",
     )
     parser.add_argument(
         "-V", "--version", action="version", version=f"art-rl {__version__}"
@@ -515,7 +560,7 @@ def _build_parser() -> tuple[
         usage="art-rl test [smoke|rl|evolve|tmax|examples|core|all] [pytest-args ...]",
         help="Run CPU pytest suites (use 'smoke' for bare .[dev]; default: rl)",
         description=(
-            "Run ART-RL CPU pytest suites with PYTHONPATH auto-configured.\n"
+            "Run ArtRL CPU pytest suites with PYTHONPATH auto-configured.\n"
             "Suites: smoke (zero-torch .[dev] sanity), rl (default), evolve, tmax, examples, core, all."
         ),
     )
@@ -523,7 +568,7 @@ def _build_parser() -> tuple[
     subparsers.add_parser(
         "evolve",
         add_help=False,
-        help="Run the asynchronous task-evolution loop (supports --root <dir>)",
+        help="Run the asynchronous Improver loop (supports --root <dir>)",
     )
 
     tinker_parser = subparsers.add_parser(

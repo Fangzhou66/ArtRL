@@ -27,6 +27,7 @@ def test_model_only_continuation_and_train_stream_offset(monkeypatch):
     assert config.rollouter.train_dataset.initial_skip_samples == 7926
     assert config.rollouter.validation_dataset.initial_skip_samples == 0
 
+
 @pytest.mark.parametrize(
     "env,expected",
     [
@@ -66,12 +67,12 @@ def test_final_save_keeps_optimizer_by_default(monkeypatch, override, expected):
     assert config.trainer.checkpoint.last_save_model_only is expected
 
 
+from backbone.torchtitan.rl.rollout.types import Rollout, RolloutStatus
 from backbone.torchtitan.tmax import config_registry as tmax_config_registry
 from backbone.torchtitan.tmax.config_registry import (
     rl_grpo_qwen3_4b_tmax,
     rl_grpo_qwen3_5_9b_tmax,
 )
-from backbone.torchtitan.rl.rollout.types import Rollout, RolloutStatus
 
 
 @pytest.fixture(autouse=True)
@@ -174,67 +175,6 @@ def test_five_independent_generators_keep_controller_affinity(monkeypatch):
 def test_invalid_generator_replica_count(monkeypatch):
     monkeypatch.setenv("SWE_NUM_GENERATORS", "0")
     with pytest.raises(ValueError, match="SWE_NUM_GENERATORS"):
-        rl_grpo_qwen3_5_9b_tmax()
-
-
-@pytest.mark.parametrize("canary_k", [None, "0"])
-def test_policy_canary_recipe_is_opt_in(monkeypatch, canary_k):
-    from backbone.torchtitan.rl.controller import Controller
-
-    if canary_k is None:
-        monkeypatch.delenv("SWE_POLICY_CANARY_K", raising=False)
-    else:
-        monkeypatch.setenv("SWE_POLICY_CANARY_K", canary_k)
-    config = rl_grpo_qwen3_5_9b_tmax()
-    assert config._owner is Controller
-    assert not hasattr(config, "policy_canary")
-
-
-def test_policy_canary_recipe_preserves_training_config(monkeypatch):
-    from backbone.torchtitan.tmax.policy_canary_controller import (
-        PolicyCanaryController,
-    )
-
-    monkeypatch.setenv("TMAX_AGENT", "terminus")
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "0")
-    baseline = rl_grpo_qwen3_5_9b_tmax()
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "8")
-    monkeypatch.setenv("SWE_POLICY_CANARY_MAX_CONCURRENCY", "4")
-    monkeypatch.setenv("SWE_POLICY_CANARY_MAX_VERSION_SPAN", "5")
-    monkeypatch.setenv("SWE_POLICY_CANARY_TIMEOUT_SEC", "7200")
-    monkeypatch.setenv("SWE_POLICY_CANARY_POLL_SEC", "10")
-    monkeypatch.setenv("TRL_BASE", "/data/experiment")
-
-    config = rl_grpo_qwen3_5_9b_tmax()
-
-    assert isinstance(config, PolicyCanaryController.Config)
-    assert config._owner is PolicyCanaryController
-    assert config.policy_canary.group_size == 8
-    assert config.policy_canary.max_concurrency == 4
-    assert config.policy_canary.max_version_span == 5
-    assert config.policy_canary.timeout_sec == 7200
-    assert config.policy_canary.poll_sec == 10
-    assert config.policy_canary_root == "/data/experiment"
-    assert config.trainer == baseline.trainer
-    assert config.generator == baseline.generator
-    assert config.async_loop == baseline.async_loop
-    assert config.rollouter == baseline.rollouter
-
-
-@pytest.mark.parametrize("root", ("", "relative/root"))
-def test_policy_canary_requires_an_absolute_root(monkeypatch, root):
-    monkeypatch.setenv("TMAX_AGENT", "terminus")
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "8")
-    monkeypatch.setenv("TRL_BASE", root)
-    with pytest.raises(ValueError, match="absolute experiment root"):
-        rl_grpo_qwen3_5_9b_tmax()
-
-
-def test_policy_canary_requires_terminus(monkeypatch):
-    monkeypatch.setenv("TMAX_AGENT", "miniswe")
-    monkeypatch.setenv("SWE_POLICY_CANARY_K", "8")
-    monkeypatch.setenv("TRL_BASE", "/data/experiment")
-    with pytest.raises(ValueError, match="training Terminus scaffold"):
         rl_grpo_qwen3_5_9b_tmax()
 
 
@@ -509,9 +449,7 @@ def _eval_generators_on(monkeypatch):
 def _engine_max_model_len(model_spec) -> int:
     # What VLLMGenerator passes as engine_kwargs["max_model_len"] (both backends)
     # and what the torchtitan_wrapper HF config advertises as the position cap.
-    from backbone.torchtitan.rl.models.vllm_registry import (
-        model_spec_to_hf_config_dict,
-    )
+    from backbone.torchtitan.rl.models.vllm_registry import model_spec_to_hf_config_dict
 
     hf = model_spec_to_hf_config_dict(model_spec)
     assert hf["max_position_embeddings"] == model_spec.model.max_seq_len
@@ -580,7 +518,8 @@ _TB2_1_EVAL = os.environ.get("TMAX_TEST_TB2_1_EVAL", "")
 
 
 @pytest.mark.skipif(
-    not os.path.isfile(_TB2_1_EVAL), reason="set TMAX_TEST_TB2_1_EVAL to a TB-2.1 eval JSONL"
+    not os.path.isfile(_TB2_1_EVAL),
+    reason="set TMAX_TEST_TB2_1_EVAL to a TB-2.1 eval JSONL",
 )
 @pytest.mark.parametrize(("eval_cap", "expected"), [(0, 79872), (161792, 161792)])
 def test_tmax_rollouter_eval_cap_resolution(eval_cap, expected):
@@ -600,7 +539,6 @@ def test_tmax_rollouter_eval_cap_resolution(eval_cap, expected):
     assert rollouter._eval_max_context_tokens == expected
 
 
-
 def test_eval_max_turns_env(monkeypatch):
     monkeypatch.setattr(tmax_config_registry, "_TB2_VAL_DATA", "/data/tb2.jsonl")
     monkeypatch.delenv("SWE_EVAL_MAX_TURNS", raising=False)
@@ -609,7 +547,9 @@ def test_eval_max_turns_env(monkeypatch):
     assert tmax_config_registry.rl_grpo_qwen3_5_9b_tmax().rollouter.eval_max_turns == -1
 
 
-@pytest.mark.parametrize("override,expected", [(None, False), ("0", False), ("1", True)])
+@pytest.mark.parametrize(
+    "override,expected", [(None, False), ("0", False), ("1", True)]
+)
 def test_rollout_worker_respawn_env(monkeypatch, override, expected):
     if override is None:
         monkeypatch.delenv("SWE_ROLLOUT_WORKER_RESPAWN", raising=False)
