@@ -52,6 +52,18 @@ Before training, a 16-task baseline probe (`k=4`, 64 rollouts total across Go, J
 
 If you want a harder low-baseline subset for longer RL runs, pass `--lang go,js` to `prepare.py`. Alpine-based Go images run `apk add --no-cache grep` best-effort (`USER root ... || true`) in `data.sandbox_dockerfile` so sandbox images with restricted Alpine mirrors still build; tasks whose Alpine repos are unreachable may fail `grep -b` in Daytona (`gravitational/teleport` errored `4/4` during isolated mirror builds).
 
+## 20-Step Inkling-2-Mini Comparison (`run3` vs `run4-norewrite`)
+
+Matched 20-step runs on the same 48-train / 16-held-out split (`thinkingmachines/Inkling-2-Mini`, `--allow-paid`, `--effort 0.0`, TITO, `--lr 5e-6`, `--min-train-groups 3`, `k=4`, 1 seed each):
+
+| Arm | Step 0 | Step 5 | Step 10 | Step 15 | Step 20 | Step 0 → 20 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed-task RL (`run4-norewrite`) | 37.50% | 31.25% | 25.00% | 37.50% | 31.25% | -6.25 pp |
+| ART-RL (`run3`, online rewrite) | 34.38% | 43.75% | 43.75% | **50.00%** | **46.88%** | **+12.50 pp** |
+
+- Across 20 training steps (`65` accepted / `35` rejected rewrites, `16/20` steps training on rewritten tasks), ART-RL raised average training batch solve rate (`0.567` vs `0.425`), reduced all-failed groups (`46` vs `70`), and finished step 20 ahead on `4` of `16` held-out tasks (`0` behind, `12` tied).
+- Note on controls: `run4-norewrite` hit transient `TimeoutError` eval episodes (`3, 1, 4, 4, 5` vs `0` in `run3`); restricting step-20 held-out eval to the `13` error-free tasks leaves ART-RL ahead `46.2%` vs `38.5%` (`+7.7` pp). The 48/16 split holds out tasks across the same 8 repositories (`go`, `python`, `js`).
+
 ## Layout
 
 | File | Role |

@@ -333,6 +333,8 @@ def invoke_cli_author(
     raw = ""
     stdout_saved = ""
     stderr_saved = ""
+    meta: dict[str, Any] = {"seconds": round(time.time() - t0, 1)}
+    raw_rc = 1
     try:
         proc = subprocess.run(
             cmd,
@@ -346,13 +348,14 @@ def invoke_cli_author(
         )
         stdout_saved = proc.stdout or ""
         stderr_saved = proc.stderr or ""
+        raw_rc = proc.returncode
         raw = stdout_saved if proc.returncode == 0 else ""
         if proc.returncode:
             (session_dir / "stderr.log").write_text(stderr_saved, encoding="utf-8")
     except subprocess.TimeoutExpired:
         raw = ""
     (session_dir / "response.json").write_text(stdout_saved, encoding="utf-8")
-    meta: dict[str, Any] = {"seconds": round(time.time() - t0, 1)}
+    meta["returncode"] = raw_rc
     text = raw
     if backend == "claude" and raw:
         try:

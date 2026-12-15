@@ -99,7 +99,7 @@ for line in sys.stdin.read().split("\n"):
 ' > "$ENVFILE.new" || exit 1
 mv "$ENVFILE.new" "$ENVFILE"
 
-if [ "${TRL_USE_SYSTEMD:-0}" = 1 ] && has_systemd_user; then
+if art_rl_user_systemd; then
   systemctl --user stop "$UNIT" 2>/dev/null
   systemd-run --user --unit="$UNIT" --collect --working-directory="$TRL_BASE" \
     -p EnvironmentFile="$ENVFILE" \
@@ -111,43 +111,27 @@ if [ "${TRL_USE_SYSTEMD:-0}" = 1 ] && has_systemd_user; then
   exit 0
 fi
 
-LAUNCH_PY=$(command -v python3 || printf '%s' "$PY")
-"$LAUNCH_PY" - "$TRL_BASE" "$ENVFILE" "$LOG" "$PIDFILE" "$PY" "$EVO/run_loop.py" "$INTERVAL" "$WORKERS" <<'PYEOF'
-import os
-import subprocess
-import sys
-
-base, envfile, log_path, pid_path, py_bin, script, interval, workers = sys.argv[1:9]
-os.makedirs(os.path.dirname(log_path), exist_ok=True)
-cmd = [
-    "bash",
-    "-c",
-    'set -a; . "$1"; set +a; exec "$2" "$3" --reproduce --interval "$4" --workers "$5"',
-    "--",
-    envfile,
-    py_bin,
-    script,
-    interval,
-    workers,
-]
-with open(log_path, "ab") as logf:
-    proc = subprocess.Popen(
-        cmd,
-        cwd=base,
-        stdin=subprocess.DEVNULL,
-        stdout=logf,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-with open(pid_path, "w", encoding="utf-8") as pf:
-    pf.write(f"{proc.pid}\n")
-PYEOF
-sleep 2
-PID=$(head -1 "$PIDFILE" 2>/dev/null || true)
-if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
-  echo "evolve started pid=$PID log=$LOG (stop: kill -- -$PID)"
-else
-  echo "evolve loop failed to stay up; see $LOG" >&2
+# No systemd user manager: the same loop with the same environment file, as its own
+# session (setsid), so it outlives this shell and the stop above can signal its whole
+# process group. It does not outlive a reboot, nor a logout on a host whose logind
+# kills user processes; loop.pid names it for start.sh and for a person.
+echo "no systemd user session: starting the loop detached (setsid); log $LOG"
+setsid "$PY" -c '
+import os, re, sys
+env = {}
+for line in open(sys.argv[1]):
+    key, value = line.rstrip("\n").split("=", 1)
+    env[key] = re.sub(r"\\(.)", r"\1", value[1:-1])
+os.chdir(sys.argv[2])
+os.execve(sys.argv[3], sys.argv[3:], env)
+' "$ENVFILE" "$TRL_BASE" "$PY" "$EVO/run_loop.py" --reproduce \
+  --interval "$INTERVAL" --workers "$WORKERS" >> "$LOG" 2>&1 < /dev/null &
+NEW=$!
+echo "$NEW" > "$EV/loop.pid"
+sleep 8
+tail -3 "$LOG"
+if ! kill -0 "$NEW" 2>/dev/null; then
+  echo "loop pid $NEW exited; see $LOG"
   exit 1
 fi
-tail -3 "$LOG" 2>/dev/null || true
+echo "loop pid $NEW (detached)"

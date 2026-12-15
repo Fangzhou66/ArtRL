@@ -1397,8 +1397,8 @@ class DaytonaSandbox:
             else int(_getenv("TT_DAYTONA_DISK_GB", default="6"))
         )
         # The same cap for disk, for the same reason: Daytona refuses a create
-        # over its per-sandbox maximum (the default caps match what data_release
-        # sizes rows to), and some TB4 tasks declare 15-1000 GiB. At the cap a
+        # over its per-sandbox maximum (the default caps match the limits used
+        # during preprocessing), and some TB4 tasks declare 15-1000 GiB. At the cap a
         # task that really needs more fills its disk, which the disk issue kinds
         # report.
         disk_cap = int(_getenv(cap_env + "DISK_GB", default=cap_default["DISK_GB"]))

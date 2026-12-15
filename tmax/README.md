@@ -6,7 +6,7 @@
 | --- | --- |
 | Know what the project is trying to show | [`GOAL.md`](GOAL.md) |
 | Run the recipe yourself: your own GPUs and Daytona key, nothing else provisioned | [`README_TERMINALWORLD.md`](README_TERMINALWORLD.md) |
-| Turn a published seed corpus into a training JSONL | [`README_SEED_DATA.md`](README_SEED_DATA.md) |
+| Prepare a training JSONL from task packages | [`README_SEED.md`](README_SEED.md) |
 | Start a run with the evolution loop, on a host that already has a profile in `runbook/profiles/` | [`runbook/README.md`](runbook/README.md) |
 | Understand the loop that re-tunes the task pool while a run trains, and where its code is | [`EVOLVE_LOOP.md`](EVOLVE_LOOP.md) |
 | Look up an env var, a recipe, or how a rollout is graded | this file |
@@ -17,7 +17,7 @@ a provisioned host and needs a profile registered for you, while
 `README_TERMINALWORLD.md` runs the open-source entry point and needs no service
 beyond a key for Daytona, the provider that boots a container per task. If nobody
 has set a profile up for you, that is your entry point, and
-`README_SEED_DATA.md` is the step before it. This file is a reference, not a way
+`README_SEED.md` is the step before it. This file is a reference, not a way
 in.
 
 Post-train a Qwen model as a **terminal agent** on the AI2 tmax corpus: each task
@@ -114,10 +114,10 @@ fp32 master params with bf16 FSDP compute, fused AdamW lr 1e-6 / betas (0.9, 0.9
 
 ## Data
 
-For the consolidated 1,247-task seed release (`StarTrail-org/data-rl`) and
-prepared release workflow, see [`evolve/DATA_RELEASES.md`](../evolve/DATA_RELEASES.md).
+For snapshot access, preprocessing and verification, see
+[`evolve/PREPROCESSING.md`](../evolve/PREPROCESSING.md).
 For preparing custom Harbor-format seed corpora from Hugging Face datasets,
-see [`README_SEED_DATA.md`](README_SEED_DATA.md).
+see [`README_SEED.md`](README_SEED.md).
 
 ```bash
 # Training corpus (15K tasks).
@@ -164,7 +164,7 @@ fixtures, reward_path}}}` -- see the module docstrings for the full contract.
 Harbor-format seed corpora (such as Recursive-Task-Synthesis, arXiv:2608.05466,
 or other task-tree datasets) share the same layout and verifier contract as
 Terminal-Bench, so `prepare_rts_data.py` and `grading.py` apply directly. See
-[`README_SEED_DATA.md`](README_SEED_DATA.md) for the full layout, filtering
+[`README_SEED.md`](README_SEED.md) for the full layout, filtering
 columns, and end-to-end download and preparation instructions. Two things
 differ from pre-built image corpora and drive the pipeline:
 

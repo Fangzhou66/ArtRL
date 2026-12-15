@@ -38,8 +38,8 @@ Central index of guides, contracts, dataset pipelines, and runbooks across the `
 | [`evolve/README.md`](../evolve/README.md) | Online task-rewriting loop (`evolve/run_loop.py`), verification/audit checks, and task-package utilities |
 | [`tmax/TASK_EVOLUTION.md`](../tmax/TASK_EVOLUTION.md) | Trainer-side zero-variance signal emission (`0/k` and `k/k`) and how it integrates with rollout batches |
 | [`tmax/EVOLVE_LOOP.md`](../tmax/EVOLVE_LOOP.md) | Full lifecycle of one task through rewriting, decoupled verification, probing, simplification, and mix publication |
-| [`tmax/README_SEED_DATA.md`](../tmax/README_SEED_DATA.md) | Harbor seed task-tree layout, quality filters, and `prepare_rts_data.py` |
-| [`evolve/DATA_RELEASES.md`](../evolve/DATA_RELEASES.md) | Building, verifying, and fetching hash-pinned data releases (`evolve/data_release.py`) |
+| [`tmax/README_SEED.md`](../tmax/README_SEED.md) | Harbor seed task-tree layout, quality filters, and `prepare_rts_data.py` |
+| [`evolve/PREPROCESSING.md`](../evolve/PREPROCESSING.md) | Build and verify training mixes with `evolve/preprocessing.py` |
 | [`tmax/SANDBOX_SIZING.md`](../tmax/SANDBOX_SIZING.md) | Deriving per-task Daytona CPU, memory, and disk allocations from measured resource peaks |
 | [`evolve/RUNBOOK.md`](../evolve/RUNBOOK.md) | Operating the continuous online evolution systemd service and monitoring its outputs |
 | [`evolve/CLAUDE.md`](../evolve/CLAUDE.md) | Engineering design principles and decision boundaries for `evolve/` |

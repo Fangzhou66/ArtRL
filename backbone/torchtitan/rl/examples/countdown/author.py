@@ -271,7 +271,6 @@ class Author:
             }
         )
         self.rng = random.Random(args.seed)
-
     def save(self) -> None:
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state, indent=1), encoding="utf-8")
@@ -290,6 +289,77 @@ class Author:
             "traces": req.traces,
         }
 
+    def _invoke_cli(
+        self, items: list[dict], session_dir: Path
+    ) -> tuple[dict[str, dict], dict]:
+        kwargs = (
+            {"prompt_override": self.prompt_override}
+            if self.prompt_override is not None
+            else {}
+        )
+        cands, meta = cli_author(
+            self.args.author,
+            items,
+            session_dir,
+            self.args.model,
+            self.args.timeout,
+            self.args.cli,
+            **kwargs,
+        )
+        if self.args.model and meta.get("returncode"):
+            # The pinned model may have been retired: if the CLI's default
+            # model answers instead, keep using the default from now on.
+            retry, retry_meta = cli_author(
+                self.args.author,
+                items,
+                session_dir,
+                None,
+                self.args.timeout,
+                self.args.cli,
+                **kwargs,
+            )
+            if retry_meta.get("returncode") == 0:
+                print(
+                    f"[author] WARNING: --model {self.args.model} failed and the "
+                    "CLI default model worked; using the default from now on",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self.args.model = None
+                cands, meta = retry, retry_meta
+        return cands, meta
+
+    def run_batch(self, items: list[dict]) -> list[tuple[dict, dict, str]]:
+        b = self.state["batches"] = self.state["batches"] + 1
+        session_dir = self.dir / "sessions" / f"{b:05d}"
+        if self.args.author in ("claude", "codex", "calibrated", "trace"):
+            cands, meta = self._invoke_cli(items, session_dir)
+        else:
+            cands, meta = rule_author(items, self.rng), {}
+        accepted: list[tuple[dict, dict, str]] = []
+        for it in items:
+            cand = cands.get(it["id"])
+            if cand is None:
+                continue
+            if self.args.author == "calibrated" and cand not in it.get("options", []):
+                continue
+            new = {
+                "numbers": [int(x) for x in cand["numbers"]],
+                "target": int(cand["target"]),
+                "solution": str(cand.get("solution", "")),
+            }
+            old = {"numbers": it["numbers"], "target": it["target"]}
+            why = (
+                trace_author.verify(old, new, it["kind"], it.get("past", []))
+                if self.args.author == "trace"
+                else verify(old, new, it["kind"])
+            )
+            if why is None:
+                accepted.append((it, new, it["kind"]))
+        if meta.get("cost_usd"):
+            self.state["cost_usd"] += float(meta["cost_usd"])
+        return accepted
+
     def _author_one(self, req: RewriteRequest) -> RewriteCandidate | None:
         if self.args.kinds != "both":
             kind = "all_pass" if req.direction == "harder" else "all_fail"
@@ -299,15 +369,7 @@ class Author:
         b = self.state["batches"] = self.state["batches"] + 1
         session_dir = self.dir / "sessions" / f"{b:05d}"
         if self.args.author in ("claude", "codex", "calibrated", "trace"):
-            cands, meta = cli_author(
-                self.args.author,
-                [item],
-                session_dir,
-                self.args.model,
-                self.args.timeout,
-                self.args.cli,
-                prompt_override=self.prompt_override,
-            )
+            cands, meta = self._invoke_cli([item], session_dir)
         else:
             cands, meta = rule_author([item], self.rng), {}
         if meta.get("cost_usd"):

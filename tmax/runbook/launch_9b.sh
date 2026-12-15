@@ -37,6 +37,16 @@ set -euo pipefail
 ulimit -c 0
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=unit_name.sh
+. "$HERE/unit_name.sh"
+# Helper services (failure recorder, reward observer, trace uploader, checkpoint
+# timers) are user units where a user manager runs; without one they start
+# detached (setsid) into $RUN, best-effort, and are not restarted on failure.
+detach() {  # log file, command...
+    local log=$1
+    shift
+    setsid "$@" >> "$log" 2>&1 < /dev/null &
+}
 
 DRY_RUN=0
 for _arg in "$@"; do
@@ -95,6 +105,33 @@ if [ -z "${DAYTONA_API_KEY:-}" ]; then
 fi
 
 . "$TRL_VENV/bin/activate"
+# FlashInfer and the vLLM kernels compile at first use with CUDA_HOME's nvcc, else
+# the first nvcc on PATH, against the headers next to it; CCCL refuses an nvcc
+# whose major.minor differs from those headers' cudart. Neither fallback is safe
+# on its own: an older nvcc on PATH (a conda base's CUDA 12.8) cannot target B300's
+# sm_103a, and the venv's CUDA wheels can pair nvcc 13.4 with cudart 13.0 headers.
+# So the venv's toolchain is used only when the two agree; otherwise set CUDA_HOME
+# to a matching toolkit (cuda_home.sh builds one) before the first build fails.
+_cuda_ok() {  # dir: its nvcc and its cudart headers are one major.minor
+    local nvcc hdr
+    nvcc=$("$1/bin/nvcc" --version 2>/dev/null | sed -n 's/.*release \([0-9]*\.[0-9]*\).*/\1/p')
+    hdr=$(sed -n 's/^#define CUDART_VERSION *\([0-9]*\).*/\1/p' "$1/include/cuda_runtime_api.h" 2>/dev/null)
+    [ -n "$nvcc" ] && [ -n "$hdr" ] && [ "$nvcc" = "$((hdr / 1000)).$((hdr % 1000 / 10))" ]
+}
+if [ -z "${CUDA_HOME:-}" ]; then
+    _venv_cuda=$(ls -d "$TRL_VENV"/lib/python3*/site-packages/nvidia/cu13 2>/dev/null | head -1)
+    if [ -n "$_venv_cuda" ] && _cuda_ok "$_venv_cuda"; then
+        export CUDA_HOME=$_venv_cuda
+    else
+        echo "[launch] WARNING: CUDA_HOME is unset and the venv's nvcc does not match its headers;" >&2
+        echo "[launch]   a kernel built at first use may fail. Build a matching toolkit and set CUDA_HOME:" >&2
+        echo "[launch]   CUDA_HOME=\$(bash $HERE/cuda_home.sh $TRL_VENV <dir>)" >&2
+    fi
+elif ! _cuda_ok "$CUDA_HOME"; then
+    echo "[launch] WARNING: CUDA_HOME=$CUDA_HOME: its nvcc and cudart headers differ in version" >&2
+fi
+[ -z "${CUDA_HOME:-}" ] || export PATH="$CUDA_HOME/bin:$PATH"
+echo "[launch] CUDA_HOME=${CUDA_HOME:-<unset>} nvcc=$(command -v nvcc || echo none)"
 cd "$TRL_TT"
 
 # Core TorchTitan is NOT installed into the venv: it is imported from the
@@ -376,16 +413,9 @@ start_timer() {
     fi
 }
 
-has_systemd_user() {
-    [ "${TRL_USE_SYSTEMD:-0}" = 1 ] \
-        && command -v systemctl >/dev/null 2>&1 \
-        && command -v systemd-run >/dev/null 2>&1 \
-        && systemctl --user show-environment >/dev/null 2>&1
-}
-
 start_ckpt_timers() {
-    if ! has_systemd_user; then
-        echo "[launch] no systemd timer mode (TRL_USE_SYSTEMD=${TRL_USE_SYSTEMD:-0}); run these yourself if needed:" >&2
+    if ! art_rl_user_systemd; then
+        echo "[launch] no systemd user session; run these yourself for a copy off the box:" >&2
         echo "[launch]   TRL_BASE=$TRL_BASE bash $HERE/ckpt_mirror.sh" >&2
         echo "[launch]   TRL_BASE=$TRL_BASE TRL_MODEL=$TRL_MODEL $TRL_VENV/bin/python $HERE/ckpt_export.py" >&2
         return 0
@@ -412,54 +442,59 @@ if [ "$DRY_RUN" = 1 ]; then
     exit 0
 fi
 
-# Independent helper processes stay detached from controller kills.
-# Default to direct background processes so containers and non-systemd hosts work cleanly.
-if [ "${RL_RECORD_FORENSICS:-1}" = 1 ]; then
+# Independent service survives a controller or training-cgroup kill.
+# Inside a Slurm job there is no systemd --user session; skip the recorder
+# rather than let set -e end the launch (CoreWeave job 64 died here).
+if [ "${RL_RECORD_FORENSICS:-1}" = 1 ] && ! command -v systemd-run >/dev/null 2>&1; then
+    echo "[launch] WARNING: no systemd-run here; failure recorder not started" >&2
+elif [ "${RL_RECORD_FORENSICS:-1}" = 1 ] && ! art_rl_user_systemd; then
     mkdir -p "$RUN/forensics"
-    if has_systemd_user; then
-        systemd-run --user --unit="forensics-$(basename "$RUN")" --collect \
-            --working-directory="$TRL_TT" -p Restart=no \
-            "$TRL_VENV/bin/python" "$HERE/record_failure.py" --run "$RUN" --pid "$$"
-    else
-        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/record_failure.py" --run "$RUN" --pid "$$" \
-            >>"$RUN/forensics/recorder.log" 2>&1 </dev/null &)
-    fi
+    detach "$RUN/forensics/recorder.log" \
+        /usr/bin/python3 "$HERE/record_failure.py" --run "$RUN" --pid "$$"
+elif [ "${RL_RECORD_FORENSICS:-1}" = 1 ]; then
+    mkdir -p "$RUN/forensics"
+    systemd-run --user --unit="forensics-$(basename "$RUN")" --collect \
+        --working-directory="$TRL_TT" -p Restart=no \
+        /usr/bin/python3 "$HERE/record_failure.py" --run "$RUN" --pid "$$"
 fi
 
 start_ckpt_timers
 
-if [ "${RL_OBSERVE_REWARDS:-1}" = 1 ]; then
+if [ "${RL_OBSERVE_REWARDS:-1}" = 1 ] && ! art_rl_user_systemd; then
     mkdir -p "$RUN/observer"
-    if has_systemd_user; then
-        # Startup can precede the trainer's URL; systemd retries until it is logged.
-        systemd-run --user --unit="observe-$(basename "$RUN")" --collect \
-            --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
-            -p StartLimitIntervalSec=0 -p Nice=15 \
-            "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
-            --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
-            --watch --upload
-    else
-        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
-            --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
-            --watch --upload >>"$RUN/observer/observe.log" 2>&1 </dev/null &)
-    fi
+    detach "$RUN/observer/observe.log" \
+        "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
+        --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
+        --watch --upload
+    echo "[launch] reward observer (detached): $RUN/observer/observe.log"
+elif [ "${RL_OBSERVE_REWARDS:-1}" = 1 ]; then
+    # A separate W&B run avoids concurrent writers to the trainer's history.
+    # Startup can precede the trainer's URL; systemd retries until it is logged.
+    systemd-run --user --unit="observe-$(basename "$RUN")" --collect \
+        --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
+        -p StartLimitIntervalSec=0 -p Nice=15 \
+        "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
+        --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
+        --watch --upload
     echo "[launch] reward observer: $RUN/observer/observe.log"
 fi
 
-if [ "${RL_TRACE_ROLLOUTS:-1}" = 1 ]; then
-    if has_systemd_user; then
-        systemd-run --user --unit="trace-$(basename "$RUN")" --collect \
-            --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
-            -p StartLimitIntervalSec=0 -p Nice=15 \
-            "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
-            --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}"
-        echo "[launch] rollout traces: systemctl --user status trace-$(basename "$RUN")"
-    else
-        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
-            --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}" \
-            >>"$RUN/trace_rollouts.log" 2>&1 </dev/null &)
-        echo "[launch] rollout traces: $RUN/trace_rollouts.log"
-    fi
+if [ "${RL_TRACE_ROLLOUTS:-1}" = 1 ] && ! art_rl_user_systemd; then
+    detach "$RUN/rollout_trace.log" \
+        "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
+        --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}"
+    echo "[launch] rollout traces (detached): $RUN/rollout_trace.log"
+elif [ "${RL_TRACE_ROLLOUTS:-1}" = 1 ]; then
+    # Rollout traces: one span per command, so the gaps between them show the
+    # time the agent spent waiting for a generator. Its own W&B run, for the
+    # same reason the reward observer uses one. It exits on its own once the
+    # run stops writing records.
+    systemd-run --user --unit="trace-$(basename "$RUN")" --collect \
+        --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
+        -p StartLimitIntervalSec=0 -p Nice=15 \
+        "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
+        --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}"
+    echo "[launch] rollout traces: systemctl --user status trace-$(basename "$RUN")"
 fi
 
 # W&B writes wandb/ under the CWD, so run from the run directory. The trainer's
