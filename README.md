@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/artrl-logo-dark.svg">
-    <img src="assets/artrl-logo.svg" alt="ArtRL" width="340">
+    <img src="assets/artrl-logo.svg" alt="ArtRL" width="260">
   </picture>
 </p>
 
@@ -28,22 +28,18 @@
 </p>
 
 <p align="center">
-  <b>Keep agentic RL climbing after fixed task pools saturate.</b><br>
-  An asynchronous task-evolution SDK you can plug into any RL training loop in 4 lines of Python.
+  <b>Evolve tasks online. Watch your RL climb.</b>
 </p>
 
 <p align="center">
+  <a href="https://artrl.ai/"><b>&#127760; ArtRL.ai</b></a> &nbsp;&middot;&nbsp;
+  <a href="https://arxiv.org/pdf/2612.21970"><b>arXiv</b></a> &nbsp;&middot;&nbsp;
   <a href="#install">Install</a> &nbsp;&middot;&nbsp;
   <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
   <a href="#results">Results</a> &nbsp;&middot;&nbsp;
   <a href="#how-it-works">How It Works</a> &nbsp;&middot;&nbsp;
-  <a href="#citation">Citation</a> &nbsp;&middot;&nbsp;
-  <a href="#reproduce-our-paper">Reproduce Our Paper</a> &nbsp;&middot;&nbsp;
-  <a href="https://arxiv.org/pdf/2612.21970">arXiv</a>
-</p>
-
-<p align="center">
-  <a href="https://artrl.ai/"><b>&#127760; Explore ArtRL.ai: interactive figures, real rewritten tasks and rollout traces &rarr;</b></a>
+  <a href="#reproduce-our-paper">Reproduce</a> &nbsp;&middot;&nbsp;
+  <a href="#citation">Citation</a>
 </p>
 
 ---
