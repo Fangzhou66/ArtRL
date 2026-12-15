@@ -7,6 +7,8 @@
 
 <h3 align="center">Adaptively Rewriting Tasks Online for Agentic RL</h3>
 
+<p align="center"><em>Evolve tasks online. Watch your RL climb.</em></p>
+
 <p align="center">
   <a href="https://yichuan-w.github.io/">Yichuan Wang</a><sup>1,2,*</sup>,
   <a href="https://zhifei.li/">Zhifei Li</a><sup>3,*</sup>,
@@ -40,7 +42,7 @@
 
 ---
 
-**Evolve tasks online. Watch your RL climb.** When RL tasks get too easy or stay impossible, fixed training stalls. ArtRL runs coding agents beside your trainer to rewrite those tasks harder or easier, verify them in sandboxes, and hot-reload them without pausing training.
+When RL tasks get too easy or stay impossible, fixed training stalls. ArtRL runs coding agents beside your trainer to rewrite those tasks harder or easier, verify them in sandboxes, and hot-reload them without pausing training.
 
 ## Results
 
