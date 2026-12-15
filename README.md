@@ -86,7 +86,7 @@ uv pip install -e ".[dev,evolve]" && art-rl test smoke
 | SDK, CLI &amp; async rewriter | `uv pip install -e ".[dev,evolve]"` |
 | SWE-bench Pro on Tinker + Daytona | `uv pip install -e ".[swe,evolve]"` |
 | Sokoban &amp; Math on Tinker (`$0` free tier) | `uv pip install -e ".[math]"` |
-| Full TorchTitan GPU stack (Linux / CUDA 13) | `uv sync --project tmax/runbook` |
+| TorchTitan GPU training (Linux) | `uv sync --project tmax/runbook` |
 
 ## Quick Start
 
@@ -194,7 +194,7 @@ mkdir -p ~/.config/daytona
 printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
 ```
 
-2. Install the CUDA 13 GPU stack and launch evaluation or training:
+2. Install GPU dependencies and run evaluation or training:
 
 ```bash
 uv sync --project tmax/runbook
