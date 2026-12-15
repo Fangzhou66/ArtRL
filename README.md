@@ -112,7 +112,7 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 ### 2. Runnable Examples
 
-#### 💻 SWE-bench Pro (Free: Tinker + Daytona)
+#### 💻 &nbsp;SWE-bench Pro (Free: Tinker + Daytona)
 
 <p align="center">
   <picture>
@@ -145,7 +145,9 @@ examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 
 </details>
 
-#### 📦 Sokoban (Free: Tinker, No Sandbox)
+---
+
+#### 📦 &nbsp;Sokoban (Free: Tinker, No Sandbox)
 
 <p align="center">
   <picture>
@@ -175,7 +177,9 @@ bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 
 </details>
 
-#### 🧮 Countdown (TorchTitan GPU, 20 min)
+---
+
+#### 🧮 &nbsp;Countdown (TorchTitan GPU, 20 min)
 
 <p align="center">
   <picture>
