@@ -49,17 +49,23 @@
 ## Results
 
 <p align="center">
-  <img src="assets/results_curves.png" alt="Terminal-Bench 2.1 scaling curves across Qwen3.5 9B, 35B-A3B, and 122B-A10B over RL steps, and held-out transfer on SWE-bench Pro V2 and AutomationBench" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/results_curves-dark.svg">
+    <img src="assets/results_curves.svg" alt="Terminal-Bench 2.1 scaling curves across Qwen3.5 9B, 35B-A3B, and 122B-A10B over RL steps, and held-out transfer on SWE-bench Pro V2 and AutomationBench" width="100%">
+  </picture>
 </p>
 
-- **Terminal-Bench 2.1 (1.7x to 2.0x RL gain, RL alone):** Reaches **40.2%** vs. 31.0% Fixed (9B), **46.1%** vs. 39.6% (35B-A3B, beating 122B Base), and **56.0%** vs. 50.8% (122B-A10B), lifting pass@5 coverage up to **73.0%**.
-- **Held-out domain &amp; harness transfer (9B):** Improves SWE-bench Pro V2 to **57.2%** (vs. 54.1%), AutomationBench to **21.7%** (vs. 16.2%), AIME 2025 to **93.9%** (vs. 88.3%), and HLE pass@3 to **25.2%**, beating Fixed-task RL by **+5 to +11** across four unseen harnesses.
-- **Verified &amp; zero trainer wait:** **0 / 874** leaked tests, **0.0%** hack rate on Impossible-LiveCodeBench (`0 / 309`), and flat step latency (**416.5 s** vs. 419.6 s Fixed, **5.1x** faster than sync rewriting).
+- **Smaller models punch up a weight class (`pass@5` keeps expanding):** At 9B (`40.2%`), ArtRL overtakes 35B-A3B Fixed-task RL (`39.6%`); at 35B-A3B (`46.1%`), it overtakes 122B Base (`42.9%`). While fixed task pools plateau early, ArtRL keeps widening `pass@5` task coverage (`59.6%` at 9B, `64.0%` at 35B-A3B, `73.0%` at 122B-A10B).
+- **Trace- and memory-guided rewrites recover dead groups with zero wait:** Fixed pools stall when ~47% of rollout groups land at `0/12` or `12/12` (zero advantage). Conditioning rewrites on rollout traces and two-level memory beats masked rewriting by **+7.6 pp** (`40.2%` vs. `32.6%`), while asynchronous rewriting keeps median RL step latency flat (**416.5 s** vs. 419.6 s Fixed, **5.1x** faster than sync rewriting).
+- **Transfers out-of-domain without reward hacking:** Training on terminal tasks transfers zero-shot across unseen benchmarks (`AIME 2025` **93.9%**, `HLE` pass@3 **25.2%**) and four unseen agent harnesses (**+5 to +11** avg@5 over Fixed RL), with **0 / 874** leaked tests and **0.0%** hack rate (`0 / 309`) on Impossible-LiveCodeBench (attempted hacks drop from **10.7%** to **4.2%**).
 
 ## How It Works
 
 <p align="center">
-  <img src="assets/overview.png" alt="ArtRL training pipeline: RL trainer emitting all-pass/all-fail signals to asynchronous coding agents with two-level memory, decoupled verification, and sandboxed safeguards" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">
+    <img src="assets/overview.svg" alt="ArtRL training pipeline: RL trainer emitting all-pass/all-fail signals to asynchronous coding agents with two-level memory, decoupled verification, and sandboxed safeguards" width="100%">
+  </picture>
 </p>
 
 - **Trace-guided rewriting:** Diagnoses live policy rollouts to make mastered tasks harder and unreachable tasks solvable via targeted scaffolding.
@@ -75,45 +81,57 @@ git clone https://github.com/facebookresearch/ArtRL.git && cd ArtRL
 uv pip install -e ".[dev,evolve]" && art-rl test smoke
 ```
 
-Optional extras: `".[math]"` ($0 Tinker Sokoban &amp; math), `".[swe]"` (SWE-bench Pro on Tinker + Daytona), `".[tinker]"` (cloud LoRA RL), or `uv sync --project tmax/runbook` (Linux/CUDA 13.0 TorchTitan GPU stack).
+Optional extras: `".[swe,evolve]"` (SWE-bench Pro on Tinker + Daytona), `".[math]"` ($0 Tinker Sokoban &amp; math), `".[tinker]"` (cloud LoRA RL), or `uv sync --project tmax/runbook` (Linux/CUDA 13.0 TorchTitan GPU stack).
 
 ## Quick Start
 
 ### 1. Plug ART-RL into any RL loop (4 lines)
 
-Works with **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF, or your own loop** via 4 lines of Python:
+Works with **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF, or your own loop** via 4 runnable lines of Python:
 
 ```python
 from art_rl import ArtRL
-pool = ArtRL.open("./exp-my-rl", seed_tasks="examples/quickstart_rewrite/tasks.jsonl", run="grpo-run-1")
-batch = pool.sample(32)                              # auto hot-reloads evolved tasks (or `pool.sync(loader_batch)`)
-pool.report(task, rewards=rewards, traces=traces)    # emits harder/easier signals on 0-variance groups
+pool = ArtRL.open("./exp", seed_tasks="examples/quickstart_rewrite/tasks.jsonl")
+for task in pool.sample(1):  # hot-reloads evolved tasks (or `pool.sync(batch)`)
+    pool.report(task, rewards=[1.0, 1.0], traces=["attempt 1...", "attempt 2..."])
 ```
 
-Start the async rewriter in a second terminal (`--once --dry --limit 1` for an offline dry-run):
+Start the async rewriter in a second terminal (or replay a real `r2 -> r3` transition offline in `&lt; 1 s` with `python -m examples.quickstart_rewrite.demo`):
 
 ```bash
-art-rl evolve --root ./exp-my-rl
+art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
 ```
 
-### 2. Runnable Demos
+### 2. Runnable Examples
+
+- **SWE-bench Pro on Tinker ($0 free tier, main example):** Runs online ART-RL on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent`, Daytona sandboxes, and `Inkling-2-Mini:free`. Across 20 matched steps (`Inkling-2-Mini`, 48 train / 16 held-out across 8 repos), ART-RL lifts held-out solve rate from **34.38% to 46.88%** (`+12.50 pp`, peaking at `50.00%`) while Fixed-task RL drops to **31.25%** (`-6.25 pp`, [SWE README](examples/swe_tinker_free/README.md)):
+
+  ```bash
+  uv pip install -e ".[swe,evolve]"
+  export TINKER_API_KEY=... DAYTONA_API_KEY=... DAYTONA_API_URL=...
+  python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
+  examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4  # or --smoke
+  ```
+
+- **&#128230; Sokoban on Tinker ($0 free tier, no sandbox needed):** `Inkling-2-Mini` on Tinker free tier doubles accuracy on hardest 10x10 4-box boards (**39.5%** vs. **20.7%**, [Sokoban README](examples/sokoban_tinker/README.md)):
+
+  <p align="center">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/sokoban_results-dark.svg">
+      <img src="assets/sokoban_results.svg" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="700">
+    </picture>
+  </p>
+
+  ```bash
+  uv pip install -e ".[math]" && export TINKER_API_KEY=...
+  bash examples/sokoban_tinker/run.sh --smoke   # or drop --smoke for 60 steps
+  ```
 
 - **&#129518; Countdown (TorchTitan, 20 min on GPU):** Qwen3-0.6B online curriculum vs. Fixed-task RL, reaching **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
 
   ```bash
   CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
     backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
-  ```
-
-- **&#128230; Sokoban on Tinker ($0 free tier):** Inkling-2-Mini on Tinker free tier (`TINKER_API_KEY` + Codex CLI), doubling accuracy on hardest 10x10 4-box boards (**39.5%** vs. **20.7%**, [Sokoban README](examples/sokoban_tinker/README.md)):
-
-  <p align="center">
-    <img src="assets/sokoban_results.png" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="700">
-  </p>
-
-  ```bash
-  uv pip install -e ".[math]" && export TINKER_API_KEY=...
-  bash examples/sokoban_tinker/run.sh --smoke   # or drop --smoke for 60 steps
   ```
 
 <a id="layout"></a>
@@ -127,7 +145,6 @@ art-rl evolve --root ./exp-my-rl
 
 | Example | Description |
 | --- | --- |
-| [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) | `ScaleAI/SWE-bench_Pro` on Tinker + OpenDaytona with `mini-swe-agent` (**46.9%** vs. **31.25%** Fixed at step 20) |
 | [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ART-RL vs. Fixed-task RL |
 | [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) | TorchTitan GPU DAPO-Math loop wired to `ArtRL` |
 | [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Offline 4-step `sample` / `report` / `evolve` replay without GPUs or API keys |

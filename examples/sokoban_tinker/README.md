@@ -5,7 +5,10 @@ for **$0** on Tinker's free tier, with Fixed-task RL and ART-RL side by side. Yo
 `TINKER_API_KEY` and a logged-in Codex CLI (the task author).
 
 <p align="center">
-  <img src="../../assets/sokoban_results.png" alt="Held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../assets/sokoban_results-dark.svg">
+    <img src="../../assets/sokoban_results.svg" alt="Held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="100%">
+  </picture>
 </p>
 
 ## Quick start

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 318" width="100%" role="img" aria-label="Terminal-Bench 2.1 scaling curves across Qwen3.5 9B, 35B-A3B, and 122B-A10B, and held-out transfer on SWE-bench Pro V2 and AutomationBench">
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="16" y="28" font-size="16" font-weight="700" fill="#1F2933">Terminal-Bench 2.1 avg@5 (%)</text>
+    <text x="862" y="56" font-size="15.5" font-weight="700" fill="#1F2933">Held-out, Qwen3.5-9B (%)</text>
+    <rect x="692" y="15" width="12" height="12" rx="2.5" fill="#D5DCE4"/>
+    <text x="710" y="26" font-size="13.5" font-weight="500" fill="#64748B">Base model</text>
+    <line x1="808" y1="21" x2="834" y2="21" stroke="#7D8B99" stroke-width="3" stroke-linecap="round"/>
+    <text x="842" y="26" font-size="13.5" font-weight="500" fill="#64748B">Fixed-task RL</text>
+    <line x1="956" y1="21" x2="982" y2="21" stroke="#EC8A1C" stroke-width="3.6" stroke-linecap="round"/>
+    <text x="990" y="26" font-size="13.5" font-weight="700" fill="#D95308">ArtRL</text>
+    <line x1="844" y1="42" x2="844" y2="294" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="16" y="56" font-size="15.5" font-weight="700" fill="#1F2933">Qwen3.5-9B</text>
+    <line x1="46.0" y1="219.7" x2="198.0" y2="219.7" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="38.0" y="223.7" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">25</text>
+    <line x1="46.0" y1="181.5" x2="198.0" y2="181.5" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="38.0" y="185.5" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">30</text>
+    <line x1="46.0" y1="143.2" x2="198.0" y2="143.2" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="38.0" y="147.2" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">35</text>
+    <polygon points="46.0,241.2 58.7,228.8 71.3,213.3 84.0,175.4 96.7,191.0 109.3,166.9 122.0,161.7 134.7,148.0 147.3,123.9 160.0,122.2 172.7,134.2 185.3,99.8 198.0,103.2 198.0,173.8 185.3,172.3 172.7,182.2 160.0,166.9 147.3,194.5 134.7,199.8 122.0,211.3 109.3,222.0 96.7,225.1 84.0,208.3 71.3,215.1 58.7,223.6 46.0,241.2" fill="rgba(236, 138, 28, 0.14)"/>
+    <path d="M 46.0,241.2 L 58.7,223.6 L 71.3,215.1 L 84.0,208.3 L 96.7,225.1 L 109.3,222.0 L 122.0,211.3 L 134.7,199.8 L 147.3,194.5 L 160.0,166.9 L 172.7,182.2 L 185.3,172.3 L 198.0,173.8" fill="none" stroke="#7D8B99" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M 46.0,241.2 L 58.7,228.8 L 71.3,213.3 L 84.0,175.4 L 96.7,191.0 L 109.3,166.9 L 122.0,161.7 L 134.7,148.0 L 147.3,123.9 L 160.0,122.2 L 172.7,134.2 L 185.3,99.8 L 198.0,103.2" fill="none" stroke="#EC8A1C" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="198.0" cy="173.8" r="4.3" fill="#7D8B99" stroke="#FFFFFF" stroke-width="1.5"/>
+    <circle cx="198.0" cy="103.2" r="4.8" fill="#EC8A1C" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="52.0" y="259.2" font-size="13.5" font-weight="700" fill="#1F2933">22.2</text>
+    <text x="207.0" y="108.2" font-size="15.5" font-weight="700" fill="#D95308">40.2</text>
+    <text x="207.0" y="178.8" font-size="14.5" font-weight="700" fill="#475569">31.0</text>
+    <rect x="206.0" y="126.5" width="44" height="23" rx="5" fill="#FFF7ED"/>
+    <text x="228.0" y="142.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#D95308">+9.2</text>
+    <text x="46.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">0</text>
+    <text x="96.7" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">100</text>
+    <text x="147.3" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">200</text>
+    <text x="198.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">300</text>
+    <text x="122.0" y="297.0" text-anchor="middle" font-size="13" font-weight="500" fill="#475569">RL Step</text>
+    <text x="296" y="56" font-size="15.5" font-weight="700" fill="#1F2933">Qwen3.5-35B-A3B</text>
+    <line x1="326.0" y1="215.2" x2="478.0" y2="215.2" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="318.0" y="219.2" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">35</text>
+    <line x1="326.0" y1="167.6" x2="478.0" y2="167.6" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="318.0" y="171.6" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">40</text>
+    <polygon points="326.0,246.7 338.7,182.6 351.3,163.3 364.0,174.0 376.7,165.5 389.3,146.2 402.0,150.5 414.7,135.6 427.3,137.7 440.0,124.9 452.7,122.7 465.3,101.3 478.0,109.9 478.0,171.9 467.9,157.2 452.7,163.3 440.0,152.7 427.3,161.2 414.7,157.0 402.0,148.4 389.3,178.3 376.7,174.0 364.0,163.3 351.3,182.6 338.7,199.7 326.0,246.7" fill="rgba(236, 138, 28, 0.14)"/>
+    <path d="M 326.0,246.7 L 338.7,199.7 L 351.3,182.6 L 364.0,163.3 L 376.7,174.0 L 389.3,178.3 L 402.0,148.4 L 414.7,157.0 L 427.3,161.2 L 440.0,152.7 L 452.7,163.3 L 467.9,157.2 L 478.0,171.9" fill="none" stroke="#7D8B99" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M 326.0,246.7 L 338.7,182.6 L 351.3,163.3 L 364.0,174.0 L 376.7,165.5 L 389.3,146.2 L 402.0,150.5 L 414.7,135.6 L 427.3,137.7 L 440.0,124.9 L 452.7,122.7 L 465.3,101.3 L 478.0,109.9" fill="none" stroke="#EC8A1C" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="478.0" cy="171.9" r="4.3" fill="#7D8B99" stroke="#FFFFFF" stroke-width="1.5"/>
+    <circle cx="478.0" cy="109.9" r="4.8" fill="#EC8A1C" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="332.0" y="264.7" font-size="13.5" font-weight="700" fill="#1F2933">31.7</text>
+    <text x="487.0" y="114.9" font-size="15.5" font-weight="700" fill="#D95308">46.1</text>
+    <text x="487.0" y="176.9" font-size="14.5" font-weight="700" fill="#475569">39.6</text>
+    <rect x="486.0" y="128.9" width="44" height="23" rx="5" fill="#FFF7ED"/>
+    <text x="508.0" y="144.9" text-anchor="middle" font-size="12.5" font-weight="700" fill="#D95308">+6.5</text>
+    <text x="326.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">0</text>
+    <text x="376.7" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">100</text>
+    <text x="427.3" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">200</text>
+    <text x="478.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">300</text>
+    <text x="402.0" y="297.0" text-anchor="middle" font-size="13" font-weight="500" fill="#475569">RL Step</text>
+    <text x="576" y="56" font-size="15.5" font-weight="700" fill="#1F2933">Qwen3.5-122B-A10B</text>
+    <line x1="606.0" y1="220.7" x2="758.0" y2="220.7" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="598.0" y="224.7" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">45</text>
+    <line x1="606.0" y1="167.3" x2="758.0" y2="167.3" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="598.0" y="171.3" text-anchor="end" font-size="12.5" font-weight="500" fill="#64748B">50</text>
+    <polygon points="606.0,243.1 625.0,228.1 644.0,197.2 663.0,185.5 682.0,164.1 701.0,160.9 720.0,144.9 739.0,127.9 758.0,103.3 758.0,158.8 739.0,170.5 720.0,154.5 701.0,185.5 682.0,183.3 663.0,204.7 644.0,218.5 625.0,243.1 606.0,243.1" fill="rgba(236, 138, 28, 0.14)"/>
+    <path d="M 606.0,243.1 L 625.0,243.1 L 644.0,218.5 L 663.0,204.7 L 682.0,183.3 L 701.0,185.5 L 720.0,154.5 L 739.0,170.5 L 758.0,158.8" fill="none" stroke="#7D8B99" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M 606.0,243.1 L 625.0,228.1 L 644.0,197.2 L 663.0,185.5 L 682.0,164.1 L 701.0,160.9 L 720.0,144.9 L 739.0,127.9 L 758.0,103.3" fill="none" stroke="#EC8A1C" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="758.0" cy="158.8" r="4.3" fill="#7D8B99" stroke="#FFFFFF" stroke-width="1.5"/>
+    <circle cx="758.0" cy="103.3" r="4.8" fill="#EC8A1C" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="612.0" y="261.1" font-size="13.5" font-weight="700" fill="#1F2933">42.9</text>
+    <text x="767.0" y="108.3" font-size="15.5" font-weight="700" fill="#D95308">56.0</text>
+    <text x="767.0" y="163.8" font-size="14.5" font-weight="700" fill="#475569">50.8</text>
+    <rect x="766.0" y="119.1" width="44" height="23" rx="5" fill="#FFF7ED"/>
+    <text x="788.0" y="135.1" text-anchor="middle" font-size="12.5" font-weight="700" fill="#D95308">+5.2</text>
+    <text x="606.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">0</text>
+    <text x="682.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">100</text>
+    <text x="758.0" y="277.0" text-anchor="middle" font-size="12.5" font-weight="500" fill="#64748B">200</text>
+    <text x="682.0" y="297.0" text-anchor="middle" font-size="13" font-weight="500" fill="#475569">RL Step</text>
+    <text x="862.0" y="86.0" font-size="14.5" font-weight="700" fill="#1F2933">SWE-bench Pro V2</text>
+    <rect x="862.0" y="94.0" width="118.4" height="16.0" rx="3" fill="#D5DCE4"/>
+    <text x="988.4" y="106.5" font-size="13.5" font-weight="500" fill="#64748B">40.3</text>
+    <rect x="862.0" y="116.0" width="158.9" height="16.0" rx="3" fill="#7D8B99"/>
+    <text x="1028.9" y="128.5" font-size="13.5" font-weight="600" fill="#475569">54.1</text>
+    <rect x="862.0" y="138.0" width="168.0" height="16.0" rx="3" fill="#EC8A1C"/>
+    <text x="1038.0" y="150.5" font-size="13.5" font-weight="700" fill="#D95308">57.2</text>
+    <text x="862.0" y="192.0" font-size="14.5" font-weight="700" fill="#1F2933">AutomationBench</text>
+    <rect x="862.0" y="200.0" width="71.2" height="16.0" rx="3" fill="#D5DCE4"/>
+    <text x="941.2" y="212.5" font-size="13.5" font-weight="500" fill="#64748B">10.6</text>
+    <rect x="862.0" y="222.0" width="108.8" height="16.0" rx="3" fill="#7D8B99"/>
+    <text x="978.8" y="234.5" font-size="13.5" font-weight="600" fill="#475569">16.2</text>
+    <rect x="862.0" y="244.0" width="145.7" height="16.0" rx="3" fill="#EC8A1C"/>
+    <text x="1015.7" y="256.5" font-size="13.5" font-weight="700" fill="#D95308">21.7</text>
+  </g>
+</svg>
