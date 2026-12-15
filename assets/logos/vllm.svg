@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 152 44" width="152" height="44" role="img" aria-label="vLLM (Fast Rollouts)">
+  <rect x="0.75" y="0.75" width="150.5" height="42.5" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <g transform="translate(12, 10)">  <polygon points="2,2 9,2 14,21 7,21" fill="#F59E0B"/>  <polygon points="22,2 15,2 10,21 15,21" fill="#38BDF8"/></g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="43" y="20.5" font-size="13" font-weight="700" fill="#1F2933">vLLM</text>
+    <text x="43" y="34.5" font-size="10" font-weight="500" fill="#64748B">Fast Rollouts</text>
+  </g>
+</svg>

@@ -36,6 +36,7 @@
   <a href="#how-it-works">How It Works</a> &nbsp;&middot;&nbsp;
   <a href="#install">Install</a> &nbsp;&middot;&nbsp;
   <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
+  <a href="#integrations">Integrations</a> &nbsp;&middot;&nbsp;
   <a href="#reproduce-our-paper">Reproduce</a> &nbsp;&middot;&nbsp;
   <a href="#citation">Citation</a>
 </p>
@@ -113,7 +114,14 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 #### 💻 SWE-bench Pro (Free: Tinker + Local `open-daytona`)
 
-Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and **your own machine** via [`open-daytona`](https://github.com/andylizf/open-daytona) for sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([guide](examples/swe_tinker_free/README.md)):
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/task_swe-dark.svg">
+    <img src="assets/task_swe.svg" alt="SWE-bench Pro task diagram: GitHub issue and codebase solved by an open-daytona sandbox agent and verified by hidden repo tests" width="100%">
+  </picture>
+</p>
+
+Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and **your own machine** via [`open-daytona`](https://github.com/andylizf/open-daytona) for sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** while Fixed drops to **31.25%** (-6.25 pp) at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
 uv pip install -e ".[swe,evolve]" && pip install open-daytona
@@ -139,6 +147,13 @@ examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 
 #### 📦 Sokoban (Free: Tinker, No Sandbox)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/task_sokoban-dark.svg">
+    <img src="assets/task_sokoban.svg" alt="Sokoban task diagram: 6x6 grid board solved by directional moves and verified by exact replay" width="100%">
+  </picture>
+</p>
+
 Trains `Inkling-2-Mini:free` on Tinker without containers, doubling accuracy on hardest 10x10 4-box boards from **20.7%** to **39.5%** ([guide](examples/sokoban_tinker/README.md)):
 
 ```bash
@@ -161,6 +176,13 @@ bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 </details>
 
 #### 🧮 Countdown (TorchTitan GPU, 20 min)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/task_countdown-dark.svg">
+    <img src="assets/task_countdown.svg" alt="Countdown task diagram: target and five numbers solved by exact arithmetic expression" width="100%">
+  </picture>
+</p>
 
 Trains Qwen3-0.6B online with TorchTitan, reaching **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([guide](backbone/torchtitan/rl/examples/countdown/README.md)):
 
@@ -212,6 +234,26 @@ CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
 Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
 
 </details>
+
+## Integrations
+
+ArtRL integrates with major RL training backbones, rollout engines, and sandbox runtimes via native backbones and the 4-line [`ArtRL`](art_rl/sdk.py) SDK:
+
+<p align="center">
+  <a href="https://github.com/pytorch/torchtitan"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/torchtitan-dark.svg"><img src="assets/logos/torchtitan.svg" alt="TorchTitan GPU Backbone" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://thinkingmachines.ai/tinker/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/tinker-dark.svg"><img src="assets/logos/tinker.svg" alt="Tinker Cloud LoRA" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://github.com/vllm-project/vllm"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/vllm-dark.svg"><img src="assets/logos/vllm.svg" alt="vLLM Fast Rollouts" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://github.com/andylizf/open-daytona"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/open-daytona-dark.svg"><img src="assets/logos/open-daytona.svg" alt="open-daytona Sandboxes" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://www.harborframework.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/harbor-dark.svg"><img src="assets/logos/harbor.svg" alt="Harbor Task Format" width="152" height="44"></picture></a>
+  <br>
+  <a href="https://github.com/skyrl-project/SkyRL"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/skyrl-dark.svg"><img src="assets/logos/skyrl.svg" alt="SkyRL 4-Line SDK" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://github.com/verl-project/verl"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/verl-dark.svg"><img src="assets/logos/verl.svg" alt="veRL 4-Line SDK" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://github.com/huggingface/trl"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/trl-dark.svg"><img src="assets/logos/trl.svg" alt="TRL 4-Line SDK" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://github.com/OpenRLHF/OpenRLHF"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/openrlhf-dark.svg"><img src="assets/logos/openrlhf.svg" alt="OpenRLHF 4-Line SDK" width="152" height="44"></picture></a>
+</p>
+
+- **Built-in training &amp; execution:** Ships full training and rollout integration with [**TorchTitan**](https://github.com/pytorch/torchtitan), [**vLLM**](https://github.com/vllm-project/vllm), [**Tinker**](https://thinkingmachines.ai/tinker/), [**open-daytona**](https://github.com/andylizf/open-daytona), and [**Harbor**](https://www.harborframework.com/).
+- **Drop-in SDK compatibility:** Connects to [**SkyRL**](https://github.com/skyrl-project/SkyRL), [**veRL**](https://github.com/verl-project/verl), [**TRL**](https://github.com/huggingface/trl), [**OpenRLHF**](https://github.com/OpenRLHF/OpenRLHF), or any custom trainer loop via `sample()`, `report()`, and `sync()`.
 
 ## Reproduce Our Paper
 
