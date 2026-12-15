@@ -34,17 +34,37 @@
 <p align="center">
   <a href="https://artrl.ai/"><b>&#127760; ArtRL.ai</b></a> &nbsp;&middot;&nbsp;
   <a href="https://arxiv.org/pdf/2612.21970"><b>arXiv</b></a> &nbsp;&middot;&nbsp;
-  <a href="#install">Install</a> &nbsp;&middot;&nbsp;
-  <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
   <a href="#results">Results</a> &nbsp;&middot;&nbsp;
   <a href="#how-it-works">How It Works</a> &nbsp;&middot;&nbsp;
+  <a href="#install">Install</a> &nbsp;&middot;&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
   <a href="#reproduce-our-paper">Reproduce</a> &nbsp;&middot;&nbsp;
   <a href="#citation">Citation</a>
 </p>
 
 ---
 
-**ArtRL** stands for **A**daptively **R**ewriting **T**asks Online for Agentic **RL**: rather than training on a fixed task pool, it rewrites tasks online while RL runs. Whenever an RL group hits zero variance (`all pass` or `all fail`), an asynchronous coding agent reads the rollout traces, writes a harder or easier version, verifies it in isolation, and hot-reloads it into training with **zero trainer wait**.
+**ArtRL** (**A**daptively **R**ewriting **T**asks Online for Agentic **RL**) keeps agentic RL climbing after fixed task pools saturate: whenever an RL group hits `all pass` or `all fail`, asynchronous coding agents read rollout traces, rewrite the task harder or easier, verify it in a fresh sandbox, and hot-reload it with **zero trainer wait**.
+
+## Results
+
+<p align="center">
+  <img src="assets/results_curves.png" alt="Terminal-Bench 2.1 scaling curves across Qwen3.5 9B, 35B-A3B, and 122B-A10B over RL steps, and held-out transfer on SWE-bench Pro V2 and AutomationBench" width="100%">
+</p>
+
+- **Terminal-Bench 2.1 (1.7x to 2.0x RL gain, RL alone):** Reaches **40.2%** vs. 31.0% Fixed (9B), **46.1%** vs. 39.6% (35B-A3B, beating 122B Base), and **56.0%** vs. 50.8% (122B-A10B), lifting pass@5 coverage up to **73.0%**.
+- **Held-out domain &amp; harness transfer (9B):** Improves SWE-bench Pro V2 to **57.2%** (vs. 54.1%), AutomationBench to **21.7%** (vs. 16.2%), AIME 2025 to **93.9%** (vs. 88.3%), and HLE pass@3 to **25.2%**, beating Fixed-task RL by **+5 to +11** across four unseen harnesses.
+- **Verified &amp; zero trainer wait:** **0 / 874** leaked tests, **0.0%** hack rate on Impossible-LiveCodeBench (`0 / 309`), and flat step latency (**416.5 s** vs. 419.6 s Fixed, **5.1x** faster than sync rewriting).
+
+## How It Works
+
+<p align="center">
+  <img src="assets/overview.png" alt="ArtRL training pipeline: RL trainer emitting all-pass/all-fail signals to asynchronous coding agents with two-level memory, decoupled verification, and sandboxed safeguards" width="100%">
+</p>
+
+- **Trace-guided rewriting:** Diagnoses live policy rollouts to make mastered tasks harder and unreachable tasks solvable via targeted scaffolding.
+- **Two-level memory &amp; decoupled verifier:** Calibrates against revision history and peer outcomes, then checks reference, untouched-workspace, and mock-attempt probes in fresh sandboxes.
+- **Asynchronous zero-wait loop:** `evolve/` runs on CPU beside any trainer and atomically swaps `data/mix/live.jsonl` without pausing rollouts or gradient steps.
 
 ## Install
 
@@ -52,17 +72,16 @@ Requires Python `3.12+` and [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/facebookresearch/ArtRL.git && cd ArtRL
-uv pip install -e ".[dev,evolve]"
-art-rl info && art-rl test smoke   # offline sanity check (~2s, no GPU or API keys)
+uv pip install -e ".[dev,evolve]" && art-rl test smoke
 ```
 
-Optional extras: `".[math]"` ($0 free-tier Tinker examples: Sokoban, math), `".[swe]"` (SWE-bench Pro on Tinker + Daytona), `".[tinker]"` (cloud LoRA RL on Tinker). For the full Linux/CUDA 13.0 TorchTitan GPU stack, run `uv sync --project tmax/runbook`.
+Optional extras: `".[math]"` ($0 Tinker Sokoban &amp; math), `".[swe]"` (SWE-bench Pro on Tinker + Daytona), `".[tinker]"` (cloud LoRA RL), or `uv sync --project tmax/runbook` (Linux/CUDA 13.0 TorchTitan GPU stack).
 
 ## Quick Start
 
 ### 1. Plug ART-RL into any RL loop (4 lines)
 
-ArtRL plugs into **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF, or your own loop** through 4 lines of Python sharing a single directory root with the async evolver:
+Works with **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF, or your own loop** via 4 lines of Python:
 
 ```python
 from art_rl import ArtRL
@@ -71,82 +90,49 @@ batch = pool.sample(32)                              # auto hot-reloads evolved 
 pool.report(task, rewards=rewards, traces=traces)    # emits harder/easier signals on 0-variance groups
 ```
 
-Start the asynchronous rewriter beside your trainer in a second terminal:
+Start the async rewriter in a second terminal (`--once --dry --limit 1` for an offline dry-run):
 
 ```bash
-art-rl evolve --root ./exp-my-rl                     # add `--once --dry --limit 1` for an offline dry-run
+art-rl evolve --root ./exp-my-rl
 ```
 
 ### 2. Runnable Demos
 
-#### &#129518; Countdown (TorchTitan, 20 min on GPU)
+- **&#129518; Countdown (TorchTitan, 20 min on GPU):** Qwen3-0.6B online curriculum vs. Fixed-task RL, reaching **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
 
-Trains `Qwen3-0.6B` for 80 steps on random arithmetic puzzles side by side: Fixed-task RL vs. online ART-RL rewriting (`demo.sh`). With zero hand-coded curriculum, ART-RL adapts 5-number tasks down to 3 numbers when unreachable and climbs to **16.4%** vs. **7.2%** on unseen 6-number tasks (**2.3x**):
+  ```bash
+  CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
+    backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
+  ```
 
-| Held-out set | Fixed-task RL | ART-RL |
-| --- | ---: | ---: |
-| 4 numbers | 8.0% &rarr; 41.4% | 8.0% &rarr; **62.1%** (+20.7 pp) |
-| 5 numbers | 1.2% &rarr; 14.3% | 1.2% &rarr; **27.5%** (1.9x) |
-| 6 numbers | 0.0% &rarr; 7.2% | 0.0% &rarr; **16.4%** (2.3x) |
+- **&#128230; Sokoban on Tinker ($0 free tier):** Inkling-2-Mini on Tinker free tier (`TINKER_API_KEY` + Codex CLI), doubling accuracy on hardest 10x10 4-box boards (**39.5%** vs. **20.7%**, [Sokoban README](examples/sokoban_tinker/README.md)):
 
-```bash
-CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
-  backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
-```
+  <p align="center">
+    <img src="assets/sokoban_results.png" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="700">
+  </p>
 
-Full walkthrough and per-seed results: [`backbone/torchtitan/rl/examples/countdown/README.md`](backbone/torchtitan/rl/examples/countdown/README.md).
-
-#### &#128230; Sokoban on Tinker ($0 free tier)
-
-Trains `Inkling-2-Mini` on Sokoban for **$0** on Tinker's free tier (requiring only `TINKER_API_KEY` and a logged-in Codex CLI). On identical held-out boards, ART-RL doubles accuracy on the hardest `10x10` 4-box boards (**39.5%** vs. **20.7%** Fixed-task RL):
-
-<p align="center">
-  <img src="assets/sokoban_results.png" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="760">
-</p>
-
-```bash
-uv pip install -e ".[math]" && export TINKER_API_KEY=...
-bash examples/sokoban_tinker/run.sh --smoke   # 4-step end-to-end check
-bash examples/sokoban_tinker/run.sh           # full 60-step paired comparison
-```
-
-Details, `--base` paid playground, and paired bootstrap CIs: [`examples/sokoban_tinker/README.md`](examples/sokoban_tinker/README.md).
-
-## Results
-
-<p align="center">
-  <img src="assets/results_curves.png" alt="Terminal-Bench 2.1 scaling curves across Qwen3.5 9B, 35B-A3B, and 122B-A10B over RL steps, and held-out transfer on SWE-bench Pro V2 and AutomationBench" width="100%">
-</p>
-
-- **Terminal-Bench 2.1 (RL alone, no SFT):** Delivers **1.7x to 2.0x** the RL gain of Fixed-task RL on avg@5 (**40.2%** vs. 31.0% on Qwen3.5-9B; **46.1%** vs. 39.6% on Qwen3.5-35B-A3B, beating 122B Base; **56.0%** vs. 50.8% on Qwen3.5-122B-A10B at step 200) and lifts pass@5 task coverage from 40.4% &rarr; **59.6%** (9B), 49.4% &rarr; **64.0%** (35B-A3B), and 61.8% &rarr; **73.0%** (122B-A10B).
-- **Held-out domain &amp; harness transfer (Qwen3.5-9B):** Lifts SWE-bench Pro V2 to **57.2%** (vs. 54.1% Fixed / 40.3% Base), AutomationBench full pass to **21.7%** (vs. 16.2% / 10.6%), AIME 2025 to **93.9%** (vs. 88.3%), and HLE pass@3 to **25.2%** (vs. 20.9%), while beating Fixed-task RL by **+5 to +11** avg@5 across four unseen agent harnesses.
-- **Verified &amp; hack-resistant:** **0 / 874** test leaks across audited revisions, and **0.0%** hack rate (`0 / 309`) on Impossible-LiveCodeBench (Terminus-2 conflicting split), with less than half the attempted-hack rate of Fixed-task RL (4.2% vs. 10.7%).
-- **Zero trainer wait:** Median RL step time stays flat (**416.5 s** vs. 419.6 s Fixed-task RL, **5.1x** faster than synchronous rewriting), with **99%** of rewrites landing before the task returns.
-
-## How It Works
-
-<p align="center">
-  <img src="assets/overview.png" alt="ArtRL training pipeline: RL trainer emitting all-pass/all-fail signals to asynchronous coding agents with two-level memory, decoupled verification, and sandboxed safeguards" width="100%">
-</p>
-
-- **Trace-guided rewriting:** Reads the live policy's execution traces to make mastered tasks harder (real domain constraints, edge cases) and unreachable tasks solvable (targeted scaffolding).
-- **Two-level task memory:** Combines each task's own revision history with peer tasks' current outcomes to keep revisions calibrated to the live policy.
-- **Decoupled verification:** A separate verifier session authors grading tests without seeing the reference solution; every revision must pass reference, untouched-workspace, and mock-attempt probes in fresh sandboxes.
-- **Zero trainer wait:** `evolve/` runs asynchronously on CPU and atomically publishes versioned mixes (`data/mix/live.jsonl`) without ever pausing rollouts or gradient steps.
-
-## More Examples &amp; Repository Layout
-
-- [**SWE-bench Pro on Tinker + Daytona (`examples/swe_tinker_free/`)**](examples/swe_tinker_free/README.md): Multi-turn `mini-swe-agent` + OpenDaytona + shared `evolve.rewrite_pipeline` on `ScaleAI/SWE-bench_Pro` (`Inkling-2-Mini`: **46.9%** vs. **31.25%** Fixed-task RL at step 20).
-- [**Math on Tinker's free tier (`examples/math_tinker_free/`)**](examples/math_tinker_free/README.md): $0 competition-math ART-RL vs. Fixed-task RL comparison.
-- [**DAPO-Math on TorchTitan (`backbone/torchtitan/rl/examples/dapo_math/`)**](backbone/torchtitan/rl/examples/dapo_math/README.md): Async GPU math RL loop wired directly to `ArtRL.open` / `sync` / `report`.
-- [**Offline Quickstart (`examples/quickstart_rewrite/`)**](examples/quickstart_rewrite/README.md): Local 4-step `sample` / `report` / `evolve` replay without GPUs or API keys.
+  ```bash
+  uv pip install -e ".[math]" && export TINKER_API_KEY=...
+  bash examples/sokoban_tinker/run.sh --smoke   # or drop --smoke for 60 steps
+  ```
 
 <a id="layout"></a>
 
 <details>
-<summary><strong>CLI Reference, Repository Layout &amp; Full CPU Test Suites</strong></summary>
+<summary><strong>More Examples, CLI Reference &amp; Repository Layout</strong></summary>
 
 <br>
+
+**More Examples**
+
+| Example | Description |
+| --- | --- |
+| [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) | `ScaleAI/SWE-bench_Pro` on Tinker + OpenDaytona with `mini-swe-agent` (**46.9%** vs. **31.25%** Fixed at step 20) |
+| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ART-RL vs. Fixed-task RL |
+| [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) | TorchTitan GPU DAPO-Math loop wired to `ArtRL` |
+| [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Offline 4-step `sample` / `report` / `evolve` replay without GPUs or API keys |
+
+**CLI Reference &amp; Repository Layout**
 
 | Command | Action |
 | --- | --- |
@@ -161,21 +147,34 @@ Details, `--base` paid playground, and paired bootstrap CIs: [`examples/sokoban_
 | Path | Description |
 | --- | --- |
 | `art_rl/` | Python SDK (`ArtRL` in `sdk.py`) and `art-rl` CLI (`cli.py`) |
-| [`examples/sokoban_tinker/`](examples/sokoban_tinker/README.md) | $0 free-tier Tinker Sokoban example: Fixed-task RL vs ART-RL (`run.sh`) |
-| [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) | `ScaleAI/SWE-bench_Pro` on Tinker + OpenDaytona (`mini-swe-agent`) |
-| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ART-RL example (`run.sh` and `run_comparison.sh`) |
-| [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Minimal offline `ArtRL` SDK integration replay (`demo.py`) |
-| [`evolve/`](evolve/README.md) | Lightweight `rewrite_pipeline.py` (`default`), paper `--reproduce` loop (`reproduce_loop.py`), verification/audit checks |
-| [`tmax/`](tmax/README.md) | Task environment, grading, on-disk contract (`LAYOUT.md`), dataset builders, and GPU launchers (`tmax/runbook/`) |
-| [`harness/`](harness/README.md) | Sandboxes (Daytona, Harbor compose), agent loops (Terminus-2, mini-SWE-agent, OpenHands, Claude Code), and `harness.generation` |
-| [`backbone/torchtitan/`](backbone/README.md) | TorchTitan RL engine (`rl/`), trainer-side task glue (`tmax/`), Countdown &amp; DAPO-Math examples, vendored TorchTitan core (`core/`) |
+| [`evolve/`](evolve/README.md) | Lightweight `rewrite_pipeline.py` (default) and paper `--reproduce` loop (`reproduce_loop.py`) |
+| [`tmax/`](tmax/README.md) | Task environment, grading, on-disk contract (`LAYOUT.md`), and GPU launchers (`tmax/runbook/`) |
+| [`harness/`](harness/README.md) | Sandboxes (Daytona, Harbor compose), agent loops, and `harness.generation` |
+| [`backbone/torchtitan/`](backbone/README.md) | TorchTitan RL engine (`rl/`), `tmax/` glue, examples, and vendored core (`core/`) |
 | [`backbone/tinker/`](backbone/tinker/README.md) | Cloud LoRA RL backbone on Tinker (`smoke_alphabet_sort.py`, `train.py`, `billing.py`, `export_hf.py`) |
-| [`docs/`](docs/README.md) | Documentation hub (`README.md`) and cross-package interface contracts (`INTERFACES.md`) |
-| `tests/rl/` | Unit and contract tests for SDK, CLI, RL engine, harness, and package layering |
+| [`docs/`](docs/README.md) | Documentation hub (`README.md`) and cross-package contracts (`INTERFACES.md`) |
+| `tests/rl/` | Unit and contract tests (`art-rl test all` matches [`.github/workflows/unit_test_cpu.yaml`](.github/workflows/unit_test_cpu.yaml)) |
 
-Full CPU suites (matching [`.github/workflows/unit_test_cpu.yaml`](.github/workflows/unit_test_cpu.yaml)): `art-rl test all` (or individually: `rl`, `evolve`, `tmax`, `examples`, `core`). Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
+Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
 
 </details>
+
+## Reproduce Our Paper
+
+1. Configure sandbox &amp; rewriter credentials (`DAYTONA_API_KEY` + `ANTHROPIC_API_KEY` or Claude/Codex sign-in; see [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md)):
+   ```bash
+   export DAYTONA_API_KEY=dtn_... ANTHROPIC_API_KEY=sk-ant-...
+   mkdir -p ~/.config/daytona && printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
+   ```
+2. Evaluate on Terminal-Bench 2.1 (89 tasks, `k=5`) or train Qwen3.5-9B / MoE recipes (`uv sync --project tmax/runbook`):
+   ```bash
+   art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
+   bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
+       --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run   # drop --dry-run to launch
+   ```
+   Recipes: [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md) &middot; [`REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md) &middot; [`EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md) &middot; [`evolve/seeds.json`](evolve/seeds.json)
+
+**Reproduced our numbers or hit a snag?** Independent reproductions keep agentic RL results trustworthy. Please contact [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
 
 ## Citation
 
@@ -197,29 +196,3 @@ Full CPU suites (matching [`.github/workflows/unit_test_cpu.yaml`](.github/workf
 ## Contributing, Acknowledgements &amp; License
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
-
-## Reproduce Our Paper
-
-Paper: [ArtRL: Adaptively Rewriting Tasks Online for Agentic RL](https://arxiv.org/pdf/2612.21970)
-
-1. **Configure API keys &amp; rewriter credentials** (Daytona for isolated task sandboxes + Claude Code or Codex for the task-rewriting agent):
-   ```bash
-   export DAYTONA_API_KEY=dtn_...
-   mkdir -p ~/.config/daytona && printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
-   export ANTHROPIC_API_KEY=sk-ant-...   # or use Claude/Codex subscription sign-in (see REPRO_9B.md)
-   ```
-2. **Evaluate on Terminal-Bench 2.1** (89 tasks, `k=5`, Terminus-2 + Daytona):
-   ```bash
-   art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
-   TRL_VENV=$PWD/tmax/runbook/.venv art-rl eval --out /abs/evals/step-100 --data /abs/tb2_1_eval.jsonl --model /abs/Qwen3.5-9B
-   ```
-3. **Train with online task evolution on** (`uv sync --project tmax/runbook` for the CUDA 13.0 env; uses pinned [seed configuration](evolve/seeds.json) + [preprocessing checks](evolve/PREPROCESSING.md), or pass `--seed-config FILE` / `--prepared-dir DIR`):
-   ```bash
-   bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
-       --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run   # then drop --dry-run
-   ```
-   - **Qwen3.5-9B &amp; multi-node Slurm/TCP launch:** [`tmax/runbook/REPRO_9B.md`](tmax/runbook/REPRO_9B.md) ([`repro_9b.sh`](tmax/runbook/repro_9b.sh), [`recipes/qwen35_9b.env`](tmax/runbook/recipes/qwen35_9b.env))
-   - **Qwen3.5-35B-A3B &amp; Qwen3.5-122B-A10B MoE recipes:** [`tmax/runbook/REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md) ([`recipes/qwen35_35b_a3b.env`](tmax/runbook/recipes/qwen35_35b_a3b.env), [`recipes/qwen35_122b_a10b.env`](tmax/runbook/recipes/qwen35_122b_a10b.env))
-   - **Full docs &amp; standalone walkthrough:** [`docs/README.md`](docs/README.md) &middot; [`tmax/EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md)
-
-**Reproduced our numbers or hit a snag?** Independent reproductions help keep agentic RL results trustworthy — if you replicate any result or run into trouble along the way, please contact [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
