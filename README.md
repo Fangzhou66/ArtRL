@@ -107,24 +107,25 @@ Run the async rewriter in a second terminal, or replay a recorded transition off
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
 ```
 
-### 2. End-to-End Example: SWE-bench Pro ($0 Tinker + Daytona)
+### 2. End-to-End Example: SWE-bench Pro (Free)
 
-Trains `Inkling-2-Mini:free` on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` and Daytona sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([guide](examples/swe_tinker_free/README.md)):
+Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and **your own machine** via [`open-daytona`](https://github.com/andylizf/open-daytona) for sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
-uv pip install -e ".[swe,evolve]"
-export TINKER_API_KEY=... DAYTONA_API_KEY=... DAYTONA_API_URL=...
+uv pip install -e ".[swe,evolve]" && pip install open-daytona
+export TINKER_API_KEY=...
+open-daytona up   # local gVisor sandboxes (or export DAYTONA_API_KEY / DAYTONA_API_URL)
 python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
 examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 ```
 
-Pass `--smoke` to `run.sh` for a 4-step sanity check.
+Pass `--smoke` to `run.sh` for a 4-step check (or point `DAYTONA_API_URL` + `DAYTONA_API_KEY` at any Daytona server).
 
 ## Examples
 
 | Example | Backend | Result | Guide |
 | --- | --- | --- | --- |
-| **SWE-bench Pro** | Tinker (`$0`) + Daytona | **46.88%** vs. 31.25% Fixed at step 20 | [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) |
+| **SWE-bench Pro** | Tinker (`$0`) + [`open-daytona`](https://github.com/andylizf/open-daytona) | **46.88%** vs. 31.25% Fixed at step 20 | [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) |
 | **Sokoban** | Tinker (`$0`), no sandbox | **39.5%** vs. 20.7% on 10x10 4-box boards | [`examples/sokoban_tinker/`](examples/sokoban_tinker/README.md) |
 | **Countdown** | TorchTitan GPU (20 min) | **16.4%** vs. 7.2% (`2.3x`) on 6 numbers | [`backbone/torchtitan/rl/examples/countdown/`](backbone/torchtitan/rl/examples/countdown/README.md) |
 | **Math (Tinker)** | Tinker (`$0`), no sandbox | Online arithmetic curriculum comparison | [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) |
@@ -184,20 +185,31 @@ Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
 
 ## Reproduce Our Paper
 
-1. Configure sandbox &amp; rewriter credentials (`DAYTONA_API_KEY` + `ANTHROPIC_API_KEY` or Claude/Codex sign-in; see [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md)):
-   ```bash
-   export DAYTONA_API_KEY=dtn_... ANTHROPIC_API_KEY=sk-ant-...
-   mkdir -p ~/.config/daytona && printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
-   ```
-2. Evaluate on Terminal-Bench 2.1 (89 tasks, `k=5`) or train Qwen3.5-9B / MoE recipes (`uv sync --project tmax/runbook`):
-   ```bash
-   art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
-   bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
-       --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run   # drop --dry-run to launch
-   ```
-   Recipes: [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md) &middot; [`REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md) &middot; [`EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md) &middot; [`evolve/seeds.json`](evolve/seeds.json)
+1. Configure sandbox credentials (start local [`open-daytona`](https://github.com/andylizf/open-daytona) or export Daytona keys) and `ANTHROPIC_API_KEY` for Claude/Codex rewriting:
 
-**Reproduced our numbers or hit a snag?** Independent reproductions keep agentic RL results trustworthy. Please contact [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
+```bash
+export DAYTONA_API_KEY=dtn_...
+export ANTHROPIC_API_KEY=sk-ant-...
+mkdir -p ~/.config/daytona
+printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
+```
+
+2. Install the CUDA 13 GPU stack and launch evaluation or training:
+
+```bash
+uv sync --project tmax/runbook
+art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
+bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b \
+  --venv /abs/venv --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run
+```
+
+| Recipe | Guide | Config |
+| --- | --- | --- |
+| Qwen3.5-9B (multi-node) | [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md) | [`qwen35_9b.env`](tmax/runbook/recipes/qwen35_9b.env) |
+| Qwen3.5-35B-A3B &amp; 122B-A10B | [`REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md) | [`qwen35_35b_a3b.env`](tmax/runbook/recipes/qwen35_35b_a3b.env), [`qwen35_122b_a10b.env`](tmax/runbook/recipes/qwen35_122b_a10b.env) |
+| Standalone evolve &amp; seeds | [`EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md) | [`evolve/seeds.json`](evolve/seeds.json) |
+
+If you reproduce our results or hit any trouble, reach out to [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
 
 ## Contributing, Acknowledgements &amp; License
 
@@ -205,8 +217,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT
 
 ## Citation
 
-**[ArtRL: Adaptively Rewriting Tasks Online for Agentic RL](https://arxiv.org/pdf/2612.21970)**
-<sub>Yichuan Wang<sup>1,2,*</sup>, Zhifei Li<sup>3,*</sup>, Fangzhou Zhao<sup>1,*</sup>, Jiacheng Zhu<sup>2</sup>, Shuhua Yu<sup>2</sup>, Tianyu Liu<sup>2</sup>, Davide Italiano<sup>2</sup>, Ravi Netravali<sup>3</sup>, Tri Dao<sup>3</sup>, Alex Dimakis<sup>1</sup>, Ion Stoica<sup>1</sup>, Matei Zaharia<sup>1</sup>, Joseph E. Gonzalez<sup>1</sup> &nbsp;&middot;&nbsp; <sup>1</sup>UC Berkeley &middot; <sup>2</sup>Meta Superintelligence Labs &middot; <sup>3</sup>Princeton University</sub>
+If you find ArtRL useful in your research, please cite [our paper](https://arxiv.org/pdf/2612.21970):
 
 ```bibtex
 @misc{wang2026artrl,

@@ -49,6 +49,14 @@ if [ "$DRY" -eq 1 ]; then
   exit 0
 fi
 
+# Default to a local open-daytona pool when no explicit DAYTONA_API_KEY is set.
+if [ -z "${DAYTONA_API_KEY:-}" ] && command -v open-daytona >/dev/null 2>&1; then
+  if ! open-daytona status >/dev/null 2>&1; then
+    open-daytona up
+  fi
+  eval "$(open-daytona env)"
+fi
+
 if [ ! -f "$BASE/experiment.json" ]; then
   "$PY" -m examples.swe_tinker_free.prepare "${PREP_ARGS[@]}"
 fi

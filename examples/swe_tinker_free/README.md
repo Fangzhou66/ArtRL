@@ -5,8 +5,8 @@ Runs online ArtRL group training on real repository software engineering tasks f
 ## Requirements
 
 - Python `3.12+` and `uv pip install -e ".[swe,evolve]"` (installs `tinker`, `tml-renderers`, `datasets`, `daytona`, and `art-rl`)
-- `TINKER_API_KEY` exported for cloud sampling and LoRA updates
-- `DAYTONA_API_KEY` and `DAYTONA_API_URL` pointing to your Daytona / OpenDaytona server
+- `TINKER_API_KEY` exported for `$0` free-tier cloud sampling and LoRA updates (`Inkling-2-Mini:free`)
+- Local sandboxes via [`open-daytona`](https://github.com/andylizf/open-daytona) on your machine (`pip install open-daytona && open-daytona up`, no Docker or root needed on Linux; auto-detected by `run.sh`), or export `DAYTONA_API_KEY` and `DAYTONA_API_URL` for another Daytona server
 - Task-author CLI credentials (`claude` or `codex`, matching `--author`) for live rewrites in `author.py`
 
 ## Quick Start
@@ -53,6 +53,13 @@ Before training, a 16-task baseline probe (`k=4`, 64 rollouts total across Go, J
 If you want a harder low-baseline subset for longer RL runs, pass `--lang go,js` to `prepare.py`. Alpine-based Go images run `apk add --no-cache grep` best-effort (`USER root ... || true`) in `data.sandbox_dockerfile` so sandbox images with restricted Alpine mirrors still build; tasks whose Alpine repos are unreachable may fail `grep -b` in Daytona (`gravitational/teleport` errored `4/4` during isolated mirror builds).
 
 ## 20-Step Inkling-2-Mini Comparison (`run3` vs `run4-norewrite`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../assets/swe_results-dark.svg">
+    <img src="../../assets/swe_results.svg" alt="SWE-bench Pro 20-step held-out solve rate and training comparison, Fixed-task RL vs ART-RL" width="100%">
+  </picture>
+</p>
 
 Matched 20-step runs on the same 48-train / 16-held-out split (`thinkingmachines/Inkling-2-Mini`, `--allow-paid`, `--effort 0.0`, TITO, `--lr 5e-6`, `--min-train-groups 3`, `k=4`, 1 seed each):
 

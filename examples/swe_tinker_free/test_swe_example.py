@@ -556,3 +556,40 @@ def test_swe_author_sandbox_harder_and_easier_evolution(
         (Path(easy1["metadata"]["tests_dir"]) / "config.json").read_text()
     )
     assert author._parse_list(easy_cfg["fail_to_pass"]) == ["TestOrig1a"]
+
+
+def test_open_daytona_autodiscovery(tmp_path: Path, monkeypatch) -> None:
+    import socket
+
+    from harness.sandbox import daytona as daytona_mod
+
+    monkeypatch.delenv("DAYTONA_API_KEY", raising=False)
+    monkeypatch.delenv("DAYTONA_API_URL", raising=False)
+    monkeypatch.setenv("OPEN_DAYTONA_STATE", str(tmp_path))
+    monkeypatch.setattr(daytona_mod, "_API_KEY_OVERRIDE", None)
+
+    assert daytona_mod.resolve_daytona_credentials() == (None, None, None)
+
+    # Bind an ephemeral localhost socket mimicking open-daytona's gateway.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        port = srv.getsockname()[1]
+        (tmp_path / "pool.json").write_text(json.dumps({"port": port}))
+        (tmp_path / "token").write_text("odt_local_test_token\n")
+
+        key, url, src = daytona_mod.resolve_daytona_credentials()
+        assert key == "odt_local_test_token"
+        assert url == f"http://127.0.0.1:{port}/api"
+        assert src == "open-daytona"
+
+        # Explicit env vars always override local open-daytona auto-discovery.
+        monkeypatch.setenv("DAYTONA_API_KEY", "dtn_explicit")
+        key2, url2, src2 = daytona_mod.resolve_daytona_credentials()
+        assert key2 == "dtn_explicit"
+        assert url2 is None
+        assert src2 == "env"
+
+    # Once the local gateway stops listening, stale state files are ignored.
+    monkeypatch.delenv("DAYTONA_API_KEY", raising=False)
+    assert daytona_mod.resolve_daytona_credentials() == (None, None, None)
