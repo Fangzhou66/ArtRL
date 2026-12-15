@@ -12,7 +12,7 @@ This is the concrete parameter set behind the `rl_grpo_qwen3_5_9b_tmax` recipe.
 built for; everything under `tmax/`, `backbone/torchtitan/tmax/` and `evolve/` and every `TMAX_*`
 variable belongs to it, whichever corpus you train on. For the general recipe
 internals see [`README.md`](README.md) and for the seed-data pipeline see
-[`README_SEED.md`](README_SEED.md).
+[`SEED_PIPELINE.md`](SEED_PIPELINE.md).
 
 Everything here runs on the open-source entry point
 (`python -m backbone.torchtitan.rl.train`) with a Daytona API key; no other
@@ -55,14 +55,14 @@ five non-PyPI pins and what each one is load-bearing for.
 ## 1. Prepare the data
 
 To prepare a seed mix with `evolve/seeds.json`, follow "Short path" in
-[`README_SEED.md`](README_SEED.md) section 4, point `SWE_PROMPT_DATA`
+[`SEED_PIPELINE.md`](SEED_PIPELINE.md) section 4, point `SWE_PROMPT_DATA`
 at the resulting `mix.jsonl`, and continue at section 2 below. The path described
 here is for building a custom mix manually from raw Harbor task trees.
 
 Both corpora are public Hugging Face datasets with a Harbor task-tree layout; one
 adapter (`prepare_rts_data.py`) reads both. The full pipeline -- download, extract,
 adapt, and filter by the datasets' own quality columns -- is documented in
-[`README_SEED.md`](README_SEED.md). The short version:
+[`SEED_PIPELINE.md`](SEED_PIPELINE.md) for the full pipeline and [`SEED_PIPELINE.md`](SEED_PIPELINE.md) section 4 for the short path.
 
 1. Download + extract each dataset's `data/*.tar` shards and `metadata/tasks.parquet`
    (`huggingface_hub`), giving a local `tasks/` dir per corpus.
@@ -80,10 +80,10 @@ adapt, and filter by the datasets' own quality columns -- is documented in
    ```
 
 3. Filter each JSONL by joining `metadata/tasks.parquet` on `task_id` (see
-   `README_SEED.md` for the exact pandas snippet):
+   `SEED_PIPELINE.md` for the exact pandas snippet):
    - TerminalWorld: keep the ids in `metadata/train_ready_ids.txt` (663) -- the
      oracle-passed tasks minus the fragile-build, policy-blocked and
-     oversized-memory lists (see `README_SEED.md`). `reward_verdict ==
+     oversized-memory lists (see `SEED_PIPELINE.md`). `reward_verdict ==
      "pass"` alone (861) also keeps tasks whose builds are fragile on the
      sandbox platform; the fail/unknown 36% have a reference solution that
      cannot even earn reward 1.

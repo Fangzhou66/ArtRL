@@ -1,6 +1,6 @@
-# Contributing to ART-RL
+# Contributing to ArtRL
 
-Thanks for your interest in contributing to **ART-RL**. This guide covers local
+Thanks for your interest in contributing to **ArtRL**. This guide covers local
 setup, testing, linting, architectural invariants, and pull request conventions.
 
 ## Development Setup
@@ -9,14 +9,15 @@ Install the repository in editable mode (Python 3.12+ recommended; `torchtitan`
 is wired automatically, so no manual `PYTHONPATH` is needed):
 
 ```bash
-uv pip install -e ".[dev]"
+uv pip install -e ".[all]"
 ```
 
-Optional extras for specific workflows:
+Or install only a lighter subset for specific workflows:
 
-- Tinker cloud RL (CPU / macOS compatible): `uv pip install -e ".[tinker]"`
-- Standalone evolve loop: `uv pip install -e ".[evolve]"`
-- Full Linux / CUDA GPU cluster environment: isolated in `tmax/runbook/pyproject.toml` and `tmax/runbook/uv.lock`
+- Core dev tools + CPU tests only: `uv pip install -e ".[dev]"`
+- Tinker cloud RL (CPU / macOS compatible): `uv pip install -e ".[tinker]"` (or `.[math]`, `.[swe]`)
+- Standalone Improver (`evolve`) loop: `uv pip install -e ".[evolve]"`
+- Core TorchTitan RL dependencies: `uv pip install -e ".[torchtitan]"` (or frozen CUDA 13 cluster snapshot via `uv sync --project tmax/runbook`)
 
 Verify your environment with:
 
@@ -81,7 +82,7 @@ Please keep these constraints in mind when modifying code:
    edit them for purely cosmetic refactors — any change invalidates cached
    sandbox validation results. Only modify them when intentionally changing
    harness semantics, and note the change in your PR description.
-3. **Empirically gated rewriter prompt changes:** Changes to prompts under
+3. **Empirically gated Improver prompt changes:** Changes to prompts under
    `evolve/agents/` (or settings that alter them) should only be adopted after
    controlled empirical evaluation against the mainline prompt. See
    [`evolve/CLAUDE.md`](evolve/CLAUDE.md) for the full design principles.

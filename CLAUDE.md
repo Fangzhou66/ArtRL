@@ -9,14 +9,14 @@ every doc; this file is the map and the rules.
 | | |
 |---|---|
 | `art_rl/` | the torch-free Python SDK (`from art_rl import ArtRL` in `sdk.py`) and unified CLI (`cli.py` -> `art-rl info`, `test`, `tinker`, `evolve`, `eval`, `train`, `prepare-tb2`) |
-| `evolve/` | the rewrite loop: `run_loop.py` (public CLI entry point, defaulting to lightweight `rewrite_pipeline.py`, with opt-in `--reproduce` delegating to `reproduce_loop.py`), `evolve_codex.py` (one rewrite session), `agents/` (the rewriting agents' prompts) |
+| `evolve/` | the async Improver loop: `run_loop.py` (public CLI entry point, defaulting to lightweight `rewrite_pipeline.py`, with opt-in `--reproduce` delegating to `reproduce_loop.py`), `evolve_codex.py` (one rewrite session), `agents/` (the Improver and Verifier prompts) |
 | `tmax/` | the task: `grading.py`, `layout.py` (+ [`LAYOUT.md`](tmax/LAYOUT.md), the on-disk contract), the `prepare_*_data.py` builders, and the launchers in `tmax/runbook/` |
 | `harness/` | `sandbox/` (one container per task), `agents/` (the agent loops), `adapters/` (model wire proxies), and `generation.py` (the shared generation contract; imports nothing else here at run time, with lazy `harness/__init__.py`) |
 | `backbone/torchtitan/` | the RL engine (`rl/`), the trainer-side tmax glue (`tmax/`: `config_registry.py` with the recipes, `rollouter.py`, `data.py`, `env.py`, `rubric.py`), and the self-contained vendored TorchTitan core (`core/`). Not to be confused with the top-level `tmax/` |
 | `backbone/tinker/` | CPU/macOS-compatible Tinker cloud LoRA trainer (`recipe.py`, `train.py`, `smoke_alphabet_sort.py`, `check_env.py`, `billing.py`, `export_hf.py`; no `vllm`/`monarch`/`torchstore` needed) |
-| `examples/swe_tinker_free/` | ART-RL on `ScaleAI/SWE-bench_Pro` on Tinker's free tier (`Inkling-2-Mini:free` + `mini-swe-agent` + OpenDaytona): uses `ArtRL`, shared `evolve.rewrite_pipeline.RewritePipeline`, and `backbone/tinker` DPPO loss (`.[swe]` extra) |
-| `examples/sokoban_tinker/` | ART-RL vs Fixed-task RL on Sokoban on Tinker (free tier for Inkling 2 Mini): `run.sh` (one-line entry), `train.py`, `author.py` (Codex/Claude/rule author), `boards.py`, `report.py`; run from the root (`.[math]` extra); tests beside it |
-| `examples/math_tinker_free/` | ART-RL on math on Tinker's free tier: its own trainer and task-author loop over `tmax.layout`, reusing `backbone/tinker`'s loss and spend meter; run as `python -m examples.math_tinker_free.<tool>` from the root (`.[math]` extra); tests beside it |
+| `examples/swe_tinker_free/` | ArtRL on `ScaleAI/SWE-bench_Pro` on Tinker's free tier (`Inkling-2-Mini:free` + `mini-swe-agent` + OpenDaytona): uses `ArtRL`, shared `evolve.rewrite_pipeline.RewritePipeline`, and `backbone/tinker` DPPO loss (`.[swe]` extra) |
+| `examples/sokoban_tinker/` | ArtRL vs Fixed-task RL on Sokoban on Tinker (free tier for Inkling 2 Mini): `run.sh` (one-line entry), `train.py`, `author.py` (Codex/Claude/rule Improver), `boards.py`, `report.py`; run from the root (`.[math]` extra); tests beside it |
+| `examples/math_tinker_free/` | ArtRL on math on Tinker's free tier: its own trainer and Improver loop over `tmax.layout`, reusing `backbone/tinker`'s loss and spend meter; run as `python -m examples.math_tinker_free.<tool>` from the root (`.[math]` extra); tests beside it |
 | `tests/rl/` | the engine, CLI/packaging, Tinker CPU-import, and harness tests; `evolve/tests/`, `tmax/test_*.py` are beside their code |
 
 ## The one rule about imports
@@ -39,15 +39,17 @@ Install editable on Python 3.12+ (macOS or Linux CPU). This wires `art_rl`, `bac
 automatically — **zero manual `PYTHONPATH` needed**:
 
 ```bash
-uv pip install -e ".[dev]"                                # core + CPU tests + `art-rl` CLI
+uv pip install -e ".[all]"                                # full stack (TorchTitan RL, Tinker, evolve, examples, dev)
+uv pip install -e ".[dev]"                                # lightweight dev + CPU smoke/tests + `art-rl` CLI
 uv pip install -e ".[tinker]"                             # optional: CPU/macOS Tinker cloud LoRA RL
-uv pip install -e ".[evolve]"                             # optional: standalone evolve loop deps
+uv pip install -e ".[evolve]"                             # optional: standalone Improver loop deps
 uv pip install -e ".[swe]"                                # optional: examples/swe_tinker_free (Tinker free tier + Daytona)
 uv pip install -e ".[math]"                               # optional: examples/sokoban_tinker, examples/math_tinker_free (Tinker free tier)
+uv pip install -e ".[torchtitan]"                         # optional: TorchTitan RL deps (GPU Linux wheels guarded by markers)
 ```
 
-The full Linux `x86_64` / CUDA 13.0 GPU TorchTitan environment (`vllm`, `monarch`, `torchstore`)
-remains isolated in `tmax/runbook/pyproject.toml` + `tmax/runbook/uv.lock` (`uv sync --project tmax/runbook`).
+For the pinned CUDA 13.0 9B run snapshot (exact TorchTitan/vLLM/Monarch/TorchStore pins + `torchstore --no-deps`),
+sync `tmax/runbook/` (`uv sync --project tmax/runbook`).
 
 ```bash
 art-rl info                                               # checkout, vendored torchtitan, extras, key status
@@ -72,8 +74,8 @@ TINKER_ENV_FILE=<run env> backbone/tinker/run_smoke.sh <rank> <lr> <budget-usd> 
 Each entry point refuses to start with a message naming what is missing, so run one and read it.
 `backbone/tinker/` runs CPU-only / on macOS (cloud LoRA RL; `art-rl tinker smoke` needs only
 `TINKER_API_KEY`, and `--dry-run` works offline). TorchTitan training and TB2.1 eval need GPUs
-(`tmax/runbook/` env) and `DAYTONA_API_KEY`; live rewriting in `evolve/` needs `DAYTONA_API_KEY`
-and a rewriter model (`SYNTH_ENV_FILE`). CPU tests (`art-rl test`) need none of these and match
+(`tmax/runbook/` env) and `DAYTONA_API_KEY`; live Improver sessions in `evolve/` need `DAYTONA_API_KEY`
+and a coding-agent model (`SYNTH_ENV_FILE`). CPU tests (`art-rl test`) need none of these and match
 [`.github/workflows/unit_test_cpu.yaml`](.github/workflows/unit_test_cpu.yaml).
 
 ## Do not touch
@@ -87,7 +89,7 @@ and a rewriter model (`SYNTH_ENV_FILE`). CPU tests (`art-rl test`) need none of 
   `grading.py`, `integrity_baseline.py`, `prepare_rts_data.py`, `prepare_tmax_data.py`. Editing
   any of them changes the digest and invalidates every cached sandbox result, so a rewrite that
   only moves code there costs real compute. This is why a few imports point the "wrong" way.
-- **The rewriting agents' prompts** (`evolve/agents/`, and any setting that changes them) should
+- **The Improver and Verifier prompts** (`evolve/agents/`, and any setting that changes them) should
   only be changed after empirical evaluation against the current prompt: see
   [`evolve/CLAUDE.md`](evolve/CLAUDE.md), which states the design principles and decision boundaries.
 - **Recipes and defaults** in `backbone/torchtitan/tmax/config_registry.py` decide what a run

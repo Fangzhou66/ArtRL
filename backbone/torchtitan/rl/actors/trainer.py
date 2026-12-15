@@ -11,7 +11,6 @@ import gc
 import logging
 import math
 import os
-import pickle
 import re
 import shutil
 import threading
@@ -22,6 +21,18 @@ from typing import Any
 import torch
 import torch.distributed.checkpoint as dcp
 import torchstore as ts
+from backbone.torchtitan.rl import legacy_pickle
+from backbone.torchtitan.rl.actors.monarch_compat import endpoint
+from backbone.torchtitan.rl.losses import GRPOLoss
+from backbone.torchtitan.rl.types import OptimStepOutput, TrainingMicrobatch
+from backbone.torchtitan.rl.validation_resume import (
+    full_checkpoint_dir,
+    is_complete_checkpoint,
+    pinned_checkpoint_steps,
+    remove_validation_weights,
+    validation_weights_dir,
+    validation_weights_failed_marker,
+)
 from monarch.actor import Actor, current_rank
 from torch.distributed.checkpoint.api import CheckpointException
 from torch.distributed.tensor import DTensor
@@ -47,24 +58,12 @@ from torchtitan.distributed.activation_checkpoint import (
     SelectiveAC,
 )
 from torchtitan.distributed.utils import set_batch_invariance
-from backbone.torchtitan.rl import legacy_pickle
-from backbone.torchtitan.rl.actors.monarch_compat import endpoint
-from backbone.torchtitan.rl.losses import GRPOLoss
-from backbone.torchtitan.rl.types import OptimStepOutput, TrainingMicrobatch
-from backbone.torchtitan.rl.validation_resume import (
-    full_checkpoint_dir,
-    is_complete_checkpoint,
-    pinned_checkpoint_steps,
-    remove_validation_weights,
-    validation_weights_dir,
-    validation_weights_failed_marker,
-)
 from torchtitan.models.common.attention import FlexAttention
-from torchtitan.tools.profiler import PROFILE_DIR, PROFILE_FILE
 from torchtitan.observability import structured_logger as sl
 from torchtitan.protocols.model_spec import ModelSpec
 from torchtitan.tools import utils
 from torchtitan.tools.logging import init_logger
+from torchtitan.tools.profiler import PROFILE_DIR, PROFILE_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +253,10 @@ def _maybe_regional_compile(model: torch.nn.Module) -> None:
     wide = os.environ.get("SWE_TRAINER_REGIONAL_COMPILE_WIDE", "0") == "1"
     for block in model.layers.children():
         inner = getattr(block, "_checkpoint_wrapped_module", block)
-        subs = [getattr(inner, n, None) for n in ("feed_forward", "attention_norm", "ffn_norm")]
+        subs = [
+            getattr(inner, n, None)
+            for n in ("feed_forward", "attention_norm", "ffn_norm")
+        ]
         if wide:
             attn = getattr(inner, "attn", None)
             subs += [getattr(attn, n, None) for n in ("norm", "q_norm", "k_norm")]
@@ -290,11 +292,15 @@ def _keep_milestone_checkpoints(checkpointer: CheckpointManager, every: int) -> 
         for name in os.listdir(checkpointer.folder):
             match = re.search(r"step-(\d+)", name)
             if match:
-                found.append((int(match.group(1)), os.path.join(checkpointer.folder, name)))
+                found.append(
+                    (int(match.group(1)), os.path.join(checkpointer.folder, name))
+                )
         found.sort()
         for step, path in found[: -checkpointer.keep_latest_k]:
             if step in pinned:
-                logger.info(f"keeping checkpoint step-{step}: a validation pass scores it")
+                logger.info(
+                    f"keeping checkpoint step-{step}: a validation pass scores it"
+                )
             elif every <= 0 or step % every != 0:
                 checkpointer.purge_queue.put(path)
 
@@ -560,8 +566,13 @@ class PolicyTrainer(Actor, Configurable):
                 self._load_without_controller_data = False
         # A model-only initial load leaves policy_version at the initial value; a
         # resume from this run's own checkpoint restores a later one.
-        if config.initial_policy_version and self.policy_version < config.initial_policy_version:
-            raise ValueError("Loaded training state disagrees with initial_policy_version")
+        if (
+            config.initial_policy_version
+            and self.policy_version < config.initial_policy_version
+        ):
+            raise ValueError(
+                "Loaded training state disagrees with initial_policy_version"
+            )
         if not self.checkpointer.enable:
             logger.warning(
                 "Checkpoint disabled, skip weight loading and use random-initialized weights. "
@@ -607,9 +618,8 @@ class PolicyTrainer(Actor, Configurable):
         # Checkpoint "train_state": policy_version == completed optim steps, so it
         # doubles as the resume step counter.
         state: dict[str, Any] = {"policy_version": self.policy_version}
-        if (
-            self.config.checkpoint_training_data
-            and not getattr(self, "_load_without_controller_data", False)
+        if self.config.checkpoint_training_data and not getattr(
+            self, "_load_without_controller_data", False
         ):
             # An opaque byte payload lets DCP load variable-size prompt queues;
             # an empty nested dict would not allocate their saved keys on load.
@@ -1001,9 +1011,7 @@ class PolicyTrainer(Actor, Configurable):
         # Exact zero, no tolerance: a step whose samples all have zero advantage
         # backprops exact zeros, and anything else is a real (if small) gradient.
         # Same all-reduced total as above, so every rank agrees.
-        skipped_zero_grad = (
-            self.config.skip_zero_grad_step and grad_norm_value == 0.0
-        )
+        skipped_zero_grad = self.config.skip_zero_grad_step and grad_norm_value == 0.0
         with sl.log_trace_span("optim"):
             if skipped_nonfinite:
                 logger.warning(
@@ -1276,7 +1284,9 @@ class PolicyTrainer(Actor, Configurable):
             # before it finishes would leave neither it nor a copy.
             covered = await self._wait_for_pending_save(step)
         else:
-            covered = is_complete_checkpoint(full_checkpoint_dir(checkpointer.folder, step))
+            covered = is_complete_checkpoint(
+                full_checkpoint_dir(checkpointer.folder, step)
+            )
         if self._all_ranks_agree(covered):
             return False
         state_dict = self.model.state_dict()
@@ -1363,20 +1373,30 @@ class PolicyTrainer(Actor, Configurable):
             logger.info(
                 f"[validation-weights] waited {time.monotonic() - begin:.1f}s in the "
                 f"background for the async checkpoint save of step {step}: "
-                + ("finished" if full_ok else ("failed" if done else f"timed out after {timeout:.0f}s"))
+                + (
+                    "finished"
+                    if full_ok
+                    else ("failed" if done else f"timed out after {timeout:.0f}s")
+                )
             )
         pinned = step in pinned_checkpoint_steps(folder)
-        full_ok, pinned = (bool(v) for v in self._all_ranks_min([int(full_ok), int(pinned)]))
+        full_ok, pinned = (
+            bool(v) for v in self._all_ranks_min([int(full_ok), int(pinned)])
+        )
         if full_ok:
             return "covered"
         if not pinned:
-            logger.info(f"[validation-weights] step {step}: pass already ended; no copy")
+            logger.info(
+                f"[validation-weights] step {step}: pass already ended; no copy"
+            )
             return "ended"
         write_begin = time.monotonic()
         try:
             dcp.save(snapshot, checkpoint_id=path, process_group=self._valweights_pg)
         except Exception as e:
-            logger.warning(f"[validation-weights] background copy of step {step} failed: {e!r}")
+            logger.warning(
+                f"[validation-weights] background copy of step {step} failed: {e!r}"
+            )
             if _is_rank_0():
                 with contextlib.suppress(OSError):
                     os.makedirs(path, exist_ok=True)

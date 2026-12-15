@@ -44,9 +44,20 @@ class TestPyprojectPackaging:
         assert project["requires-python"] == ">=3.12"
         assert project["dependencies"] == []
         assert project["scripts"]["art-rl"] == "art_rl.cli:main"
+        assert project["authors"] == [{"name": "ArtRL Contributors"}]
+        assert "Typing :: Typed" in project["classifiers"]
+        assert data["project"]["urls"]["Homepage"] == "https://artrl.ai/"
 
         extras = project["optional-dependencies"]
-        assert {"evolve", "tinker", "dev"} <= set(extras)
+        assert {
+            "evolve",
+            "tinker",
+            "math",
+            "swe",
+            "dev",
+            "torchtitan",
+            "all",
+        } <= set(extras)
 
         assert {
             "pyyaml",
@@ -113,6 +124,9 @@ class TestPyprojectPackaging:
         ):
             assert pattern in find_cfg["include"]
         assert "backbone.torchtitan.core*" in find_cfg["exclude"]
+        assert "evolve.tests*" in find_cfg["exclude"]
+        assert setuptools_cfg["package-data"]["art_rl"] == ["py.typed"]
+        assert (REPO_ROOT / "art_rl" / "py.typed").is_file()
 
 
 class TestCliBasicsAndInfo:
@@ -181,7 +195,15 @@ class TestCliBasicsAndInfo:
         assert secret_anthropic not in captured.err
         assert f"art-rl {art_rl.__version__}" in captured.out
         assert "backbone/torchtitan/core/torchtitan" in captured.out
-        for extra in ("evolve", "tinker", "swe", "dev", "torchtitan-gpu"):
+        for extra in (
+            "evolve",
+            "tinker",
+            "math",
+            "swe",
+            "dev",
+            "torchtitan",
+            "torchtitan-gpu",
+        ):
             assert extra in captured.out
         assert "TINKER_API_KEY" in captured.out
         assert "DAYTONA_API_KEY" in captured.out
@@ -204,8 +226,10 @@ class TestCliBasicsAndInfo:
         assert set(payload["extras"]) == {
             "evolve",
             "tinker",
+            "math",
             "swe",
             "dev",
+            "torchtitan",
             "torchtitan-gpu",
         }
 

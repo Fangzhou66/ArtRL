@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Unified, torch-free CLI for ART-RL (``art-rl``)."""
+"""Unified, torch-free CLI for ArtRL (``art-rl``)."""
 
 from __future__ import annotations
 
@@ -48,6 +48,14 @@ EXTRA_CHECKS: dict[str, tuple[tuple[str, str | None], ...]] = {
         ("aiohttp", "aiohttp"),
         ("renderers", "renderers"),
     ),
+    "math": (
+        ("tinker", "tinker"),
+        ("torch", "torch"),
+        ("transformers", "transformers"),
+        ("datasets", "datasets"),
+        ("tml-renderers", "tml_renderers"),
+        ("math-verify", "math_verify"),
+    ),
     "swe": (
         ("tinker", "tinker"),
         ("torch", "torch"),
@@ -63,6 +71,13 @@ EXTRA_CHECKS: dict[str, tuple[tuple[str, str | None], ...]] = {
         ("expecttest", "expecttest"),
         ("flake8", "flake8"),
         ("pyrefly", None),
+    ),
+    "torchtitan": (
+        ("torch", "torch"),
+        ("torchdata", "torchdata"),
+        ("harbor", "harbor"),
+        ("litellm", "litellm"),
+        ("cloudpickle", "cloudpickle"),
     ),
     "torchtitan-gpu": (
         ("torch", "torch"),
@@ -111,7 +126,7 @@ ENV_KEYS_TO_CHECK: tuple[str, ...] = (
 
 
 def find_repo_root() -> Path:
-    """Locate the ART-RL checkout root directory."""
+    """Locate the ArtRL checkout root directory."""
     candidate = Path(__file__).resolve().parent.parent
     if (candidate / "pyproject.toml").is_file() or (candidate / "backbone").is_dir():
         return candidate
@@ -423,7 +438,7 @@ def _cmd_evolve(repo_root: Path, extra_args: list[str]) -> int:
     else:
         print(
             f"Error: evolve loop entry point not found at {script}.\n"
-            "Install art-rl (`uv pip install -e .`) or run from an ART-RL checkout.",
+            "Install art-rl (`uv pip install -e .`) or run from an ArtRL checkout.",
             file=sys.stderr,
         )
         return 1
@@ -472,7 +487,7 @@ def _cmd_eval(repo_root: Path, extra_args: list[str]) -> int:
     if not script.is_file():
         print(
             f"Error: evaluation script not found at {script}.\n"
-            "Run from a ART-RL checkout or install editable (`uv pip install -e .`).",
+            "Run from an ArtRL checkout or install editable (`uv pip install -e .`).",
             file=sys.stderr,
         )
         return 1
@@ -524,7 +539,7 @@ def _build_parser() -> tuple[
 ]:
     parser = argparse.ArgumentParser(
         prog="art-rl",
-        description="ART-RL command-line interface (terminal-agent RL with an evolving task set).",
+        description="ArtRL command-line interface (terminal-agent RL with an online Improver).",
     )
     parser.add_argument(
         "-V", "--version", action="version", version=f"art-rl {__version__}"
@@ -545,7 +560,7 @@ def _build_parser() -> tuple[
         usage="art-rl test [smoke|rl|evolve|tmax|examples|core|all] [pytest-args ...]",
         help="Run CPU pytest suites (use 'smoke' for bare .[dev]; default: rl)",
         description=(
-            "Run ART-RL CPU pytest suites with PYTHONPATH auto-configured.\n"
+            "Run ArtRL CPU pytest suites with PYTHONPATH auto-configured.\n"
             "Suites: smoke (zero-torch .[dev] sanity), rl (default), evolve, tmax, examples, core, all."
         ),
     )
@@ -553,7 +568,7 @@ def _build_parser() -> tuple[
     subparsers.add_parser(
         "evolve",
         add_help=False,
-        help="Run the asynchronous task-evolution loop (supports --root <dir>)",
+        help="Run the asynchronous Improver loop (supports --root <dir>)",
     )
 
     tinker_parser = subparsers.add_parser(

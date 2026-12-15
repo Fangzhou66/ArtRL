@@ -99,7 +99,7 @@ for task in pool.sample(1):  # hot-reloads evolved tasks (or `pool.sync(batch)`)
     pool.report(task, rewards=[1.0, 1.0], traces=["attempt 1...", "attempt 2..."])
 ```
 
-Run the async rewriter in a second terminal, or replay a recorded transition offline with `python -m examples.quickstart_rewrite.demo`:
+Run the async **Improver** in a second terminal, or replay a recorded transition offline with `python -m examples.quickstart_rewrite.demo`:
 
 ```bash
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
@@ -108,7 +108,7 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/sdk_terminals-dark.svg">
-    <img src="assets/sdk_terminals.svg" alt="Two-terminal ArtRL loop: RL trainer emits 0/k and k/k signals into ./exp while async art-rl evolve rewrites, verifies, and hot-swaps updated tasks back with zero trainer pause" width="100%">
+    <img src="assets/sdk_terminals.svg" alt="Two-terminal ArtRL loop: RL trainer emits 0/k and k/k signals into ./exp while the async Improver (`art-rl evolve`) rewrites, verifies, and hot-swaps updated tasks back with zero trainer pause" width="100%">
   </picture>
 </p>
 
@@ -217,7 +217,7 @@ CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
 | --- | --- |
 | `art-rl info` | Show versions, paths, installed extras, and API key status |
 | `art-rl test [smoke\|rl\|evolve\|tmax\|examples\|core\|all]` | Run CPU pytest suites (`smoke` works under bare `.[dev]`) |
-| `art-rl evolve --root <dir> [args...]` | Run the asynchronous task-evolution loop (`evolve/run_loop.py`) |
+| `art-rl evolve --root <dir> [args...]` | Run the asynchronous Improver loop (`evolve/run_loop.py`) |
 | `art-rl tinker <check\|smoke\|train\|billing>` | Pre-flight, `alphabet_sort` smoke, LoRA training, and billing on Tinker |
 | `art-rl prepare-tb2 [args...]` | Build the 89-task Terminal-Bench 2.1 evaluation JSONL |
 | `art-rl eval [args...]` | Run Terminal-Bench 2.1 evaluation (`tmax/runbook/eval.sh`) |

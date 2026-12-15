@@ -4,9 +4,9 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Lightweight, torch-free Python SDK for plugging ART-RL into any RL loop.
+"""Lightweight, torch-free Python SDK for plugging ArtRL into any RL loop.
 
-ART-RL decouples the RL trainer from the asynchronous task-rewriting loop
+ArtRL decouples the RL trainer and sampler from the asynchronous Improver loop
 through files under a single experiment root (see ``tmax/LAYOUT.md``):
 
 - ``pool.sample(n)`` hot-reloads the latest published mix (``data/mix/live.jsonl``)
@@ -14,9 +14,10 @@ through files under a single experiment root (see ``tmax/LAYOUT.md``):
 - ``pool.report(task, rewards=..., traces=...)`` checks whether a rollout group
   is all-pass (``harder``) or all-fail (``easier``), writes rollout records under
   ``runs/<run>/rollouts/``, and atomically emits a signal JSON under
-  ``runs/<run>/signals/`` for ``art-rl evolve --root <dir>`` to consume.
+  ``runs/<run>/signals/`` for ``art-rl evolve --root <dir>`` (the async Improver)
+  to consume.
 
-Works with any RL framework (TorchTitan, Tinker, veRL, TRL, OpenRLHF, or a
+Works with any RL framework (TorchTitan, Tinker, SkyRL, veRL, TRL, OpenRLHF, or a
 custom loop) with zero GPU or PyTorch dependencies.
 """
 

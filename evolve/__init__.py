@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Asynchronous task-evolution package for ART-RL."""
+"""Asynchronous Improver package for ArtRL."""
 
 from __future__ import annotations
 

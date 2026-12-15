@@ -31,9 +31,7 @@ from tmax import layout, rollout_record
 def test_python_download_failure_uses_the_existing_bounded_probe_retry(
     tmp_path, monkeypatch, infrastructure, second_ok
 ):
-    from tmax.grading import (
-        _check_verifier_python_download,
-    )
+    from tmax.grading import _check_verifier_python_download
 
     if infrastructure:
         output = (
@@ -161,7 +159,9 @@ def test_revalidate_uses_only_daytona_even_with_docker_installed(
         assert len(calls) == 2 and any(c.get("shortcut") == ":" for c in calls)
     else:
         assert not verdict["ok"] and len(calls) == 2
-        expected = "daytona_unavailable" if probe_state == "unavailable" else "daytona_error"
+        expected = (
+            "daytona_unavailable" if probe_state == "unavailable" else "daytona_error"
+        )
         assert verdict["stage"] == expected
         assert fb.verdicts_of(verdict)["oracle"] == "error"
 
@@ -178,9 +178,15 @@ def test_final_probes_overlap_and_join_before_return(tmp_path, monkeypatch, orac
         assert package == work and resources == box and pretest_file == hook
         both_started.wait(timeout=2)
         finished.add("null" if shortcut else "oracle")
-        return {"ok": True, "passed": False} if shortcut else {
-            "ok": oracle_ok, "stage": "daytona_oracle", "reward": int(oracle_ok),
-        }
+        return (
+            {"ok": True, "passed": False}
+            if shortcut
+            else {
+                "ok": oracle_ok,
+                "stage": "daytona_oracle",
+                "reward": int(oracle_ok),
+            }
+        )
 
     monkeypatch.setattr(fb, "daytona_probe", probe)
     result = fb.revalidate(work, task, resources=box, pretest_file=hook)
@@ -377,6 +383,7 @@ def test_process_one_returns_a_repairable_verdict_to_the_agents_session(
         ),
     )
     monkeypatch.setenv("SWE_RETUNE_AGENT", "codex")
+
     def fake_revalidate(*args, **kwargs):
         seen["deadlines"].append(kwargs["deadline"])
         return next(verdicts)
@@ -438,9 +445,7 @@ def test_process_one_rejects_on_the_verdict_and_says_which_stage(
 
 
 @pytest.mark.parametrize("arm", ["codex", "claude"])
-def test_process_one_keeps_when_the_agent_declines(
-    tmp_path, monkeypatch, arm
-) -> None:
+def test_process_one_keeps_when_the_agent_declines(tmp_path, monkeypatch, arm) -> None:
     rw, r0 = _rewrite(tmp_path, monkeypatch)
     ec = _fake_ec()
 
@@ -518,14 +523,15 @@ def test_student_hardening_never_requests_an_operator(tmp_path, monkeypatch, arm
     assert "operator" not in rec and "family" not in rec
 
 
-def test_process_one_rejects_the_retired_chat_arm(
-    tmp_path, monkeypatch
-) -> None:
+def test_process_one_rejects_the_retired_chat_arm(tmp_path, monkeypatch) -> None:
     rw, r0 = _rewrite(tmp_path, monkeypatch)
     monkeypatch.setenv("SWE_RETUNE_AGENT", "chat")
     with pytest.raises(ValueError, match="SWE_RETUNE_AGENT must be"):
         fb.process_one(
-            rw, {**SIGNAL, "direction": "easier", "solved": 0}, job="easier", seed_dir=r0
+            rw,
+            {**SIGNAL, "direction": "easier", "solved": 0},
+            job="easier",
+            seed_dir=r0,
         )
     assert (rw.package / "instruction.md").read_text() == SEED["instruction"]
 
@@ -547,15 +553,11 @@ def test_easier_uses_full_validation_without_harder_growth(
         return {"ok": True, "passed": False, "reward": 1, "solve_exit": 0}
 
     monkeypatch.setattr(fb, "daytona_probe", probe)
-    verdict = fb.revalidate(
-        work, task, orig=SEED, changed=["instruction"]
-    )
+    verdict = fb.revalidate(work, task, orig=SEED, changed=["instruction"])
     assert verdict["ok"] and verdict["fast_path"] == "daytona_oracle"
     assert len(calls) == 2 and any(c.get("shortcut") == ":" for c in calls)
     task["_direction"] = "harder"
-    verdict = fb.revalidate(
-        work, task, orig=SEED, changed=["instruction"]
-    )
+    verdict = fb.revalidate(work, task, orig=SEED, changed=["instruction"])
     assert verdict["ok"] and verdict["fast_path"] == "daytona_oracle"
 
 
@@ -571,9 +573,7 @@ def test_calibration_retains_full_validation_and_the_growth_ceiling(
         return {"ok": True, "passed": False, "reward": 1, "solve_exit": 0}
 
     monkeypatch.setattr(fb, "daytona_probe", probe)
-    verdict = fb.revalidate(
-        work, task, orig=SEED, changed=["instruction"]
-    )
+    verdict = fb.revalidate(work, task, orig=SEED, changed=["instruction"])
     assert verdict["ok"] and verdict["fast_path"] == "daytona_oracle"
     assert len(calls) == 2 and any(c.get("shortcut") == ":" for c in calls)
     task["solve_sh"] += "\necho extra\n" * (fb.ts.MAX_ADDED + 1)
@@ -599,9 +599,7 @@ def test_incomplete_null_check_cannot_accept_a_rewrite(tmp_path, monkeypatch, nu
         if shortcut
         else {"ok": True, "reward": 1},
     )
-    verdict = fb.revalidate(
-        work, task, orig=SEED, changed=["instruction"]
-    )
+    verdict = fb.revalidate(work, task, orig=SEED, changed=["instruction"])
     assert not verdict["ok"] and verdict["stage"] == "null_check"
 
 
@@ -660,7 +658,9 @@ def test_easier_records_decision_and_can_decline(tmp_path, monkeypatch):
     rec = fb.process_one(rw, {**SIGNAL, "solved": 0}, job="easier", seed_dir=r0)
     assert rec["status"] == "accepted" and rec["simplify"] == choice
     # The declaration names no intervention kind: the change comes from the attempts.
-    assert "operator" not in rec and rec["family"] == "simplify" and rec["agent_validated"]
+    assert (
+        "operator" not in rec and rec["family"] == "simplify" and rec["agent_validated"]
+    )
 
     def decline(*args, **kwargs):
         raise ec.Blocked("BLOCKED: the environment lacks a required tool")
@@ -746,9 +746,15 @@ def test_a_repair_made_in_the_rewrite_is_recorded_and_reported(
     assert line["kind"] == "reward_hack"
 
 
-def test_a_reward_hack_is_a_warning_and_other_repairs_are_info(tmp_path, monkeypatch, caplog):
+def test_a_reward_hack_is_a_warning_and_other_repairs_are_info(
+    tmp_path, monkeypatch, caplog
+):
     monkeypatch.setenv("TRL_BASE", str(tmp_path / "root"))
-    fix = {"defect": "unstated format", "evidence": "attempt-02 turn 7", "change": "stated"}
+    fix = {
+        "defect": "unstated format",
+        "evidence": "attempt-02 turn 7",
+        "change": "stated",
+    }
     rec = {
         "task": "tw_a",
         "job": "harder",
@@ -767,7 +773,9 @@ def test_a_reward_hack_is_a_warning_and_other_repairs_are_info(tmp_path, monkeyp
         fb._report_repairs(rec)
     levels = [(r.levelname, r.getMessage()) for r in caplog.records]
     assert levels[0][0] == "INFO" and "hidden_requirement" in levels[0][1]
-    assert levels[1][0] == "WARNING" and levels[1][1].startswith("reward hack repaired in tw_a")
+    assert levels[1][0] == "WARNING" and levels[1][1].startswith(
+        "reward hack repaired in tw_a"
+    )
     assert "evidence: attempt-04 turn 9" in levels[1][1]
     lines = layout.read_jsonl(layout.Root.from_env().evolution.repairs)
     assert [line["kind"] for line in lines] == ["hidden_requirement", "reward_hack"]
@@ -775,7 +783,12 @@ def test_a_reward_hack_is_a_warning_and_other_repairs_are_info(tmp_path, monkeyp
 
 def test_a_rewrite_without_repairs_reports_nothing(tmp_path, monkeypatch):
     rw, r0 = _rewrite(tmp_path, monkeypatch)
-    ec = _fake_ec(evolve_agentic=lambda rewrite, task, *a, **k: {**task, "test_state_py": "assert x\n"})
+    ec = _fake_ec(
+        evolve_agentic=lambda rewrite, task, *a, **k: {
+            **task,
+            "test_state_py": "assert x\n",
+        }
+    )
     monkeypatch.setitem(sys.modules, "evolve_codex", ec)
     monkeypatch.setattr(fb, "revalidate", lambda *a, **k: {"ok": True})
     rec = fb.process_one(rw, SIGNAL, job="harder", seed_dir=r0)
@@ -791,10 +804,14 @@ def test_invalid_signal_keeps_the_task_unchanged(tmp_path, monkeypatch):
         raise ec.Blocked("BLOCKED: invalid_signal: all attempts lost their sandbox")
 
     ec.simplify_codex = decline
-    ec.evolve_agentic = lambda *a, **k: pytest.fail("invalid evidence started another session")
+    ec.evolve_agentic = lambda *a, **k: pytest.fail(
+        "invalid evidence started another session"
+    )
     monkeypatch.setitem(sys.modules, "evolve_codex", ec)
     monkeypatch.setenv("SWE_RETUNE_AGENT", "codex")
-    monkeypatch.setattr(fb, "revalidate", lambda *a, **k: pytest.fail("invalid evidence was validated"))
+    monkeypatch.setattr(
+        fb, "revalidate", lambda *a, **k: pytest.fail("invalid evidence was validated")
+    )
     rec = fb.process_one(rw, {**SIGNAL, "solved": 0}, job="easier", seed_dir=r0)
     assert rec["route"] == rec["action"] == rec["stage"] == "invalid_signal"
     assert rec["status"] == "kept"
@@ -814,9 +831,7 @@ def test_final_size_gate_uses_student_mode(tmp_path, monkeypatch):
             "solve_exit": 0,
         },
     )
-    result = fb.revalidate(
-        work, task, orig=original, changed=["solve_sh"]
-    )
+    result = fb.revalidate(work, task, orig=original, changed=["solve_sh"])
     assert result["ok"] is True
 
 
@@ -994,9 +1009,7 @@ def test_a_filtered_session_is_retried_fresh_then_gives_up(
 
     calls.clear()
     with pytest.raises(AlwaysFiltered.Filtered):
-        fb._evolve_retrying_the_filter(
-            AlwaysFiltered(), rec, "tw_x", rw, {}, deadline
-        )
+        fb._evolve_retrying_the_filter(AlwaysFiltered(), rec, "tw_x", rw, {}, deadline)
     assert len(calls) == 3
 
 
@@ -1005,7 +1018,9 @@ def test_final_user_reads_the_last_stage():
     assert fb._final_user("FROM a\nUSER root\nRUN x\nUSER agent\n") == "agent"
 
 
-def test_revalidate_rejects_a_rewrite_that_changes_the_students_user(tmp_path, monkeypatch):
+def test_revalidate_rejects_a_rewrite_that_changes_the_students_user(
+    tmp_path, monkeypatch
+):
     """A rewrite that ends the image on another USER changes who the student is
     while the reference and grader keep passing; it is refused before any probe."""
     work, task = _pkg(tmp_path, SEED["instruction"], SEED["test_state_py"])
@@ -1033,7 +1048,9 @@ def test_a_signal_names_its_own_simplify_hint_level(tmp_path, monkeypatch):
     monkeypatch.setenv("SWE_SIMPLIFY_HINT", "none")
     easier = {**SIGNAL, "direction": "easier", "solved": 0}
     fb.process_one(rw, easier, job="easier", seed_dir=r0)
-    fb.process_one(rw, {**easier, "simplify_hint": "specific"}, job="easier", seed_dir=r0)
+    fb.process_one(
+        rw, {**easier, "simplify_hint": "specific"}, job="easier", seed_dir=r0
+    )
     monkeypatch.delenv("SWE_SIMPLIFY_HINT")
     fb.process_one(rw, easier, job="easier", seed_dir=r0)
     assert levels == ["none", "specific", "vague"]

@@ -1,13 +1,13 @@
 # Free-Tier SWE Agentic RL with Tinker and Daytona
 
-Runs online ArtRL group training on real repository software engineering tasks from [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent`, Daytona sandboxes, and Thinking Machines' `$0` free-tier [`Inkling-2-Mini:free`](https://tinker-docs.thinkingmachines.ai/) policy (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), while an asynchronous task rewriter runs on `evolve.rewrite_pipeline.RewritePipeline`.
+Runs online ArtRL group training on real repository software engineering tasks from [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent`, Daytona sandboxes, and Thinking Machines' `$0` free-tier [`Inkling-2-Mini:free`](https://tinker-docs.thinkingmachines.ai/) policy (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), while an asynchronous **Improver** runs on `evolve.rewrite_pipeline.RewritePipeline`.
 
 ## Requirements
 
-- Python `3.12+` and `uv pip install -e ".[swe,evolve]"` (installs `tinker`, `tml-renderers`, `datasets`, `daytona`, and `art-rl`)
+- Python `3.12+` and `uv pip install -e ".[all]"` (or `".[swe,evolve]"`)
 - `TINKER_API_KEY` exported for `$0` free-tier cloud sampling and LoRA updates (`Inkling-2-Mini:free`)
 - [Daytona](https://www.daytona.io/) sandboxes via `DAYTONA_API_KEY` and `DAYTONA_API_URL`, or locally on your machine using our Daytona-compatible [`open-daytona`](https://github.com/andylizf/open-daytona) runner (`pip install open-daytona && open-daytona up`, no Docker or root needed on Linux; auto-detected by `run.sh`)
-- Task-author CLI credentials (`claude` or `codex`, matching `--author`) for live rewrites in `author.py`
+- Coding-agent CLI credentials (`claude` or `codex`, matching `--author`) for live Improver rewrites in `author.py`
 
 ## Quick Start
 
@@ -66,10 +66,10 @@ Matched 20-step runs on the same 48-train / 16-held-out split (`thinkingmachines
 | Arm | Step 0 | Step 5 | Step 10 | Step 15 | Step 20 | Step 0 → 20 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Fixed-task RL (`run4-norewrite`) | 37.50% | 31.25% | 25.00% | 37.50% | 31.25% | -6.25 pp |
-| ART-RL (`run3`, online rewrite) | 34.38% | 43.75% | 43.75% | **50.00%** | **46.88%** | **+12.50 pp** |
+| ArtRL (`run3`, online Improver) | 34.38% | 43.75% | 43.75% | **50.00%** | **46.88%** | **+12.50 pp** |
 
-- Across 20 training steps (`65` accepted / `35` rejected rewrites, `16/20` steps training on rewritten tasks), ART-RL raised average training batch solve rate (`0.567` vs `0.425`), reduced all-failed groups (`46` vs `70`), and finished step 20 ahead on `4` of `16` held-out tasks (`0` behind, `12` tied).
-- Note on controls: `run4-norewrite` hit transient `TimeoutError` eval episodes (`3, 1, 4, 4, 5` vs `0` in `run3`); restricting step-20 held-out eval to the `13` error-free tasks leaves ART-RL ahead `46.2%` vs `38.5%` (`+7.7` pp). The 48/16 split holds out tasks across the same 8 repositories (`go`, `python`, `js`).
+- Across 20 training steps (`65` accepted / `35` rejected rewrites, `16/20` steps training on rewritten tasks), ArtRL raised average training batch solve rate (`0.567` vs `0.425`), reduced all-failed groups (`46` vs `70`), and finished step 20 ahead on `4` of `16` held-out tasks (`0` behind, `12` tied).
+- Note on controls: `run4-norewrite` hit transient `TimeoutError` eval episodes (`3, 1, 4, 4, 5` vs `0` in `run3`); restricting step-20 held-out eval to the `13` error-free tasks leaves ArtRL ahead `46.2%` vs `38.5%` (`+7.7` pp). The 48/16 split holds out tasks across the same 8 repositories (`go`, `python`, `js`).
 
 ## Layout
 

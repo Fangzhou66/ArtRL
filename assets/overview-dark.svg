@@ -330,7 +330,7 @@
     <path d="M 219 538.0 L 219 566.0" fill="none" stroke="#F59E0B" stroke-width="1.8" marker-end="url(#arr-or-dark)"/>
     <path d="M 654 538.0 L 654 555.0 L 356 555.0 L 356 566.0" fill="none" stroke="#3FB950" stroke-width="1.6" marker-end="url(#arr-gr-dark)"/>
     <rect x="28" y="570.0" width="382" height="168" rx="9" fill="#161B22" stroke="#F59E0B" stroke-width="1.8"/>
-    <text x="46" y="596.0" font-size="14.5" font-weight="700" fill="#FDBA74">Task Author</text>
+    <text x="46" y="596.0" font-size="14.5" font-weight="700" fill="#FDBA74">Improver</text>
     <rect x="44" y="614.0" width="80" height="106" rx="6.5" fill="#271E12" stroke="#F59E0B" stroke-width="1.3"/>
     <text x="84" y="668.0" text-anchor="middle" font-size="24" font-weight="700" fill="#F0F6FC">E</text>
     <text x="84" y="700.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#C9D1D9">Env</text>
@@ -358,7 +358,7 @@
     <path d="M448.5,690.5 L455.5,697.5 M455.5,690.5 L448.5,697.5" stroke="#F85149" stroke-width="1.7" stroke-linecap="round"/>
     <text x="452" y="716.0" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F85149">× S</text>
     <rect x="494" y="570.0" width="382" height="168" rx="9" fill="#161B22" stroke="#58A6FF" stroke-width="1.8"/>
-    <text x="512" y="596.0" font-size="14.5" font-weight="700" fill="#79C0FF">Verifier Author</text>
+    <text x="512" y="596.0" font-size="14.5" font-weight="700" fill="#79C0FF">Verifier</text>
     <rect x="508" y="614.0" width="80" height="106" rx="6.5" fill="#0D1117" stroke="#30363D" stroke-width="1.3"/>
     <text x="548" y="668.0" text-anchor="middle" font-size="24" font-weight="700" fill="#F0F6FC">E′</text>
     <text x="548" y="700.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#C9D1D9">Env</text>

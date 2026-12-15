@@ -6,34 +6,36 @@
 > new training mix, which the trainer picks up mid-run. The two share nothing but files under one
 > experiment root.
 
-Links are paths inside this repository. Editable install on Python 3.12+ (`uv pip install -e ".[dev]"`,
-plus optional `.[tinker]` and `.[evolve]`) exposes `art_rl`, `backbone`, `harness`, `tmax`, and
-vendored `torchtitan` (`backbone/torchtitan/core/torchtitan`) with zero manual `PYTHONPATH`, and
-installs the `art-rl` CLI (`info`, `test`, `tinker`, `evolve`, `eval`, `train`, `prepare-tb2`).
-`backbone/tinker/` is CPU/macOS-compatible (cloud LoRA RL, no local GPU wheels). Full TorchTitan
-training and Terminal-Bench 2.1 evaluation run on Linux x86_64 / CUDA 13.0 via the isolated
-lockfile in `tmax/runbook/` and require GPUs and `DAYTONA_API_KEY`; live rewriting in `evolve/`
-requires `DAYTONA_API_KEY` and a rewriter model.
+Links are paths inside this repository. Editable install on Python 3.12+ (`uv pip install -e ".[all]"`,
+or modular `.[dev]`, `.[evolve]`, `.[tinker]`, `.[math]`, `.[swe]`, `.[torchtitan]`) exposes
+`art_rl`, `backbone`, `harness`, `tmax`, and vendored `torchtitan` (`backbone/torchtitan/core/torchtitan`)
+with zero manual `PYTHONPATH`, and installs the `art-rl` CLI (`info`, `test`, `tinker`, `evolve`,
+`eval`, `train`, `prepare-tb2`). `backbone/tinker/` is CPU/macOS-compatible (cloud LoRA RL, no local
+GPU wheels). The pinned CUDA 13.0 9B run environment (including `torchstore` installed `--no-deps`)
+lives in `tmax/runbook/` (`uv sync --project tmax/runbook`). TorchTitan training and Terminal-Bench 2.1
+evaluation require GPUs and `DAYTONA_API_KEY`; live Improver runs in `evolve/` require
+`DAYTONA_API_KEY` and an Improver model.
 
 ## Start here
 
-- [README.md](README.md): overview, Terminal-Bench 2.1 results, architecture figure, 60-second
-  install, `art-rl` CLI, Tinker cloud RL smoke test, and evolve quickstart.
+- [README.md](README.md): overview, Terminal-Bench 2.1 results, architecture figure, `.[all]`
+  install, `ArtRL` SDK, `art-rl` CLI, and runnable examples.
 - [docs/README.md](docs/README.md): full documentation hub indexing every guide, contract, and
   runbook in the repository.
 - [CLAUDE.md](CLAUDE.md): the map for an agent working in the tree, the one-way import rule,
   `art-rl` CLI commands, and what must not be edited (`_HARNESS_FILES`, vendored core, prompts).
 - [docs/INTERFACES.md](docs/INTERFACES.md): the contract to import at each package boundary.
 - [evolve/CLAUDE.md](evolve/CLAUDE.md): design principles and decision boundaries for the
-  rewrite loop.
-- [tmax/LAYOUT.md](tmax/LAYOUT.md): the on-disk contract between the trainer and the loop — mix
+  Improver loop.
+- [tmax/LAYOUT.md](tmax/LAYOUT.md): the on-disk contract between Trainer and Improver — mix
   versions, signals, rewrites, rollout records.
 
 ## Packages
 
-- `art_rl/`: unified torch-free `art-rl` CLI (`cli.py`).
-- [evolve/README.md](evolve/README.md): the rewrite loop (`evolve/run_loop.py`, with legacy alias
-  `evolve/reproduce_loop.py`) and task-package utilities.
+- `art_rl/`: torch-free Python SDK (`from art_rl import ArtRL` in `sdk.py`) and `art-rl` CLI (`cli.py`).
+- [evolve/README.md](evolve/README.md): the Improver loop (`evolve/run_loop.py`, defaulting to
+  lightweight `rewrite_pipeline.py`, with opt-in `--reproduce` / `evolve/reproduce_loop.py`) and
+  task-package utilities.
 - [tmax/README.md](tmax/README.md): the task environment, recipes, knobs, grading, and metrics.
 - [harness/README.md](harness/README.md): sandboxes, agent loops, and the shared generation
   contract (`harness.generation`).
@@ -43,19 +45,22 @@ requires `DAYTONA_API_KEY` and a rewriter model.
 
 ## Running something
 
-- [examples/swe_tinker_free/README.md](examples/swe_tinker_free/README.md): ART-RL on SWE-bench_Pro
+- [examples/swe_tinker_free/README.md](examples/swe_tinker_free/README.md): ArtRL on SWE-bench_Pro
   for $0 on Tinker's free tier with `TINKER_API_KEY` + OpenDaytona (`uv pip install -e ".[swe]"`).
-- [tmax/EVOLVE_QUICKSTART.md](tmax/EVOLVE_QUICKSTART.md): a run with the loop, start to finish.
-- [tmax/runbook/REPRO_9B.md](tmax/runbook/REPRO_9B.md): reproducing the 9B ART-RL
+- [examples/sokoban_tinker/README.md](examples/sokoban_tinker/README.md): ArtRL vs Fixed-task RL on Sokoban (`uv pip install -e ".[math]"`).
+- [examples/math_tinker_free/README.md](examples/math_tinker_free/README.md): ArtRL on math word problems (`uv pip install -e ".[math]"`).
+- [examples/quickstart_rewrite/README.md](examples/quickstart_rewrite/README.md): 1-second offline replay of a real Terminal-Bench task rewrite.
+- [tmax/EVOLVE_QUICKSTART.md](tmax/EVOLVE_QUICKSTART.md): a run with the Improver loop, start to finish.
+- [tmax/runbook/REPRO_9B.md](tmax/runbook/REPRO_9B.md): reproducing the 9B ArtRL
   recipe with a pinned seed snapshot or a prepared mix.
-- [tmax/README_TERMINALWORLD.md](tmax/README_TERMINALWORLD.md): the open-source entry point, with
+- [tmax/STANDALONE_9B.md](tmax/STANDALONE_9B.md): the standalone 9B open-source entry point, with
   nothing provisioned for you.
 - [tmax/runbook/README.md](tmax/runbook/README.md): starting a run on a host that has a profile.
 - [tmax/runbook/RUNBOOK.md](tmax/runbook/RUNBOOK.md): building the GPU environment from zero, full
   environment-variable reference (section 6), and debugging a run.
-- [tmax/README_SEED.md](tmax/README_SEED.md): preparing task packages for
+- [tmax/SEED_PIPELINE.md](tmax/SEED_PIPELINE.md): preparing task packages for
   a training JSONL.
-- [evolve/RUNBOOK.md](evolve/RUNBOOK.md): operating the rewrite loop.
+- [evolve/RUNBOOK.md](evolve/RUNBOOK.md): operating the Improver loop.
 
 ## Governance & Optional
 

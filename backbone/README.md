@@ -14,10 +14,10 @@ it. A trainer drives a rollouter through `RolloutSource` and hands it a `Generat
 different trainer needs no change in the task set or the harness; the contracts are in
 [`docs/INTERFACES.md`](../docs/INTERFACES.md).
 
-[`torchtitan/rl/README.md`](torchtitan/rl/README.md) describes TorchTitan RL's own development
-environment; this repository installs the locked one instead, as the
-[root README](../README.md#install) says.
+[`torchtitan/rl/README.md`](torchtitan/rl/README.md) describes TorchTitan RL's manual component
+setup; root `uv pip install -e ".[all]"` installs the full stack cleanly, and
+`uv sync --project tmax/runbook` installs the pinned CUDA 13.0 GPU cluster lockfile.
 
-`torchtitan/core/` is directly vendored in this repository (no git submodules or patch scripts):
-put `$PWD:$PWD/backbone/torchtitan/core` on `PYTHONPATH` to import both this repository's
-packages and core `torchtitan`.
+`torchtitan/core/` is vendored directly in this repository (no git submodules or patch
+scripts) and wired automatically by `uv pip install -e ".[all]"` with no manual `PYTHONPATH`
+required.
