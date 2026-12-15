@@ -84,7 +84,7 @@ jobs:
 
       - name: Example tests
         if: ${{ !cancelled() }}
-        run: $PYTEST examples/math_tinker_free
+        run: $PYTEST examples/swe_tinker_free examples/quickstart_rewrite backbone/torchtitan/rl/examples/countdown/test_countdown.py
 
   core-tests:
     name: Core TorchTitan unit tests

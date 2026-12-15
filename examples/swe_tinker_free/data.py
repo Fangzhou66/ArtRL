@@ -18,6 +18,15 @@ SWE_PRO_DATASET = "ScaleAI/SWE-bench_Pro"
 SWE_PRO_OS_REPO = "https://github.com/scaleapi/SWE-bench_Pro-os.git"
 SWE_PRO_OS_REF = "v2.0.0"
 
+# Repositories whose base images deterministically fail container init (`uname failed (exit=0)`)
+# under Daytona sandboxed exec.
+DEFAULT_EXCLUDED_REPOS = frozenset(
+    {
+        "protonmail/webclients",
+        "gravitational/teleport",
+    }
+)
+
 # Alpine images (e.g. teleport, vuls) ship BusyBox grep which lacks `grep -b`
 # needed by Daytona's exec wrapper; switch to root so apk succeeds regardless of
 # container default USER.
@@ -98,6 +107,7 @@ def build_swebench_pro_rows(
     seed: int = 0,
     tasks_dir: Path | None = None,
     cache_dir: Path | None = None,
+    exclude_repos: frozenset[str] = DEFAULT_EXCLUDED_REPOS,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load ``ScaleAI/SWE-bench_Pro`` rows formatted for ``ArtRL.open`` + ``DaytonaSandbox``."""
     from datasets import load_dataset
@@ -110,6 +120,9 @@ def build_swebench_pro_rows(
     for raw in ds:
         lang = str(raw.get("repo_language") or "").lower()
         if lang not in languages:
+            continue
+        repo_name = str(raw.get("repo") or "")
+        if repo_name in exclude_repos:
             continue
         iid = str(raw["instance_id"])
         tdir = resolved_tasks / iid

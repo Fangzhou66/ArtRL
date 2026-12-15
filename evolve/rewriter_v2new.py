@@ -174,7 +174,7 @@ task exists to test), do not make it easier: leave the task as it is and write
 `BLOCKED: CORE <the step> -- <why it is the core>` to run/verdict.txt.
 """
 # EVOLVE_EASIER_TIME_PATH (default off). An easier signal whose attempts mostly ran out
-# the agent time budget is rewritten instead of dropped (evolve_ondella.easier_time_path), and its prompt
+# the agent time budget is rewritten instead of dropped (reproduce_loop.easier_time_path), and its prompt
 # says the problem is the length of the path, not missing help.
 _TIME_PATH = """
 THE STUDENT RUNS OUT OF TIME. Most attempts on this revision hit the agent time budget ({detail}).
@@ -183,7 +183,7 @@ solution needs (fewer files or stages to produce, smaller inputs, faster builds 
 waiting), while keeping what the task tests. Do not hand over code, starter files or the answer.
 """
 # EVOLVE_EASIER_OUTCOME_FACT (MREZ, with EVOLVE_NO_HISTORY; default off). Only for an easier rewrite whose
-# revision descends from earlier accepted easier rewrites (evolve_ondella.easier_outcome_facts): one fact
+# revision descends from earlier accepted easier rewrites (reproduce_loop.easier_outcome_facts): one fact
 # line per such rewrite with what it measured on its own, and the rule not to stack help. Prompt only.
 _EASIER_NO_STACKING = (
     "\nEARLIER EASIER REWRITES. The easier rewrites in this revision's lineage, with what training "
@@ -222,7 +222,7 @@ run/retract.md list each piece of help you retracted, with `REVERTED` on the fir
 now traces/pre-easier/ unchanged.
 """
 # EVOLVE_HARDER_HELP_DIFF (MRHD, with EVOLVE_NO_HISTORY; default off). Only for a harder rewrite whose revision
-# descends from accepted easier rewrites (evolve_ondella.harder_help_case): traces/help-added/ holds the diff each
+# descends from accepted easier rewrites (reproduce_loop.harder_help_case): traces/help-added/ holds the diff each
 # of them made, and the author removes that help before deciding on any new difficulty.
 _HELP_ADDED = (
     "\nHELP ADDED BY EARLIER EASIER REWRITES. traces/help-added/ holds the exact diffs that earlier "
@@ -233,7 +233,7 @@ _HELP_ADDED = (
     "task needs any new difficulty for this student.\n"
 )
 # EVOLVE_HARDER_DECISIVE_HELP (with EVOLVE_NO_HISTORY; default off). Only for a harder rewrite whose revision
-# descends from accepted easier rewrites (evolve_ondella.harder_decisive_case): traces/decisive/ holds each one's
+# descends from accepted easier rewrites (reproduce_loop.harder_decisive_case): traces/decisive/ holds each one's
 # diff and the attempts before it and on the current revision; the author retracts the piece(s) that made the
 # failing attempts pass, keeps the rest, and only then decides on new difficulty.
 _DECISIVE_HELP = (
@@ -686,7 +686,7 @@ grader alone). Never more than two. Record in `run/change.json` "decisions": 1 o
 # EVOLVE_HIER_MEMORY (opus_short loop; default off). The paper's teacher memory (Method,
 # "Teacher memory"): horizon memory is the task's own record over time (traces/history, and
 # traces/horizon from EVOLVE_HORIZON_ROOTS), vertical memory the student's record across tasks now
-# (traces/peers). evolve_ondella stages both; this names what was staged and asks the author to
+# (traces/peers). reproduce_loop stages both; this names what was staged and asks the author to
 # size the change from it. Off: opus_short's prompt is unchanged.
 _MEMORY_USE = """Use horizon memory for the step: do not repeat a change that already missed on this
 task, and size this one against how far earlier ones moved it. Use vertical memory for the target:

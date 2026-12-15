@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import lineage_policy as lp
 import pytest
 import test_evolve_lineage as tl
@@ -223,7 +223,7 @@ def test_read_signal_accepts_revert(tmp_path, monkeypatch):
 
 
 def test_round_handles_a_revert_signal_and_drops_duplicate(tmp_path, monkeypatch):
-    """Smoke: one loop round (what ``evolve_ondella.py --once`` runs) handles a
+    """Smoke: one loop round (what ``reproduce_loop.py --once`` runs) handles a
     revert signal through discovery, the stall gate, dedupe, the fold and the
     closer, and drops a duplicate replay of the same group."""
     root = tl._root(tmp_path, monkeypatch)

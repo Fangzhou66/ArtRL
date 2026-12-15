@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import evolve_codex as ec
-import evolve_ondella as eo
+import reproduce_loop as eo
 import feedback_loop as fb
 from tmax import layout
 

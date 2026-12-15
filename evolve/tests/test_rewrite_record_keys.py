@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 
 
 def test_record_only_checks_reach_rewrite_json():

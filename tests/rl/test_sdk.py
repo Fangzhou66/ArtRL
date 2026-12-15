@@ -111,14 +111,14 @@ class TestArtRLSDK:
         assert easier["solved"] == 0
         assert easier["attempts"] == []
 
-        # Verify evolve_ondella's own signal parser accepts both signals cleanly.
+        # Verify reproduce_loop's own signal parser accepts both signals cleanly.
         evolve_dir = str(REPO_ROOT / "evolve")
         if evolve_dir not in sys.path:
             sys.path.insert(0, evolve_dir)
-        import evolve_ondella
+        import reproduce_loop
 
         for sig_path in (harder_sig, easier_sig):
-            parsed, err = evolve_ondella.read_signal(sig_path)
+            parsed, err = reproduce_loop.read_signal(sig_path)
             assert err is None, err
             assert parsed is not None
 
@@ -155,7 +155,69 @@ class TestArtRLSDK:
         assert batch[0]["prompt"] == "v2 harder prompt"
         assert batch[0]["metadata"]["rev"] == 1
 
-    def test_evolve_cli_root_flag_sets_trl_base(
+    def test_get_and_sync_hot_reload_for_external_dataloaders(
+        self, tmp_path: Path
+    ) -> None:
+        root_dir = tmp_path / "exp-sync"
+        pool = ArtRL.open(
+            root_dir,
+            seed_tasks=[
+                {"label": "t1", "prompt": "v1 prompt 1"},
+                {"label": "t2", "prompt": "v1 prompt 2"},
+            ],
+            run="skyrl-run",
+        )
+        assert pool.get("t1")["prompt"] == "v1 prompt 1"  # type: ignore[index]
+        assert pool.get("missing") is None
+
+        root = layout.Root(root_dir)
+        root.mix.publish(
+            [
+                json.dumps(
+                    {"label": "t1", "prompt": "v2 prompt 1", "metadata": {"rev": 1}}
+                ),
+                json.dumps(
+                    {"label": "t2", "prompt": "v1 prompt 2", "metadata": {"rev": 0}}
+                ),
+            ]
+        )
+        synced = pool.sync([{"task_id": "t1"}, "t2"])
+        assert [r["prompt"] for r in synced] == ["v2 prompt 1", "v1 prompt 2"]
+
+    def test_report_excludes_infra_failed_rollouts(self, tmp_path: Path) -> None:
+        root_dir = tmp_path / "exp-infra"
+        pool = ArtRL.open(
+            root_dir,
+            seed_tasks=[{"label": "t-crash", "prompt": "Solve crash"}],
+            run="skyrl-run",
+        )
+        # All rollouts failed due to infra -> no fake easier signal emitted.
+        assert (
+            pool.report(
+                pool.tasks[0],
+                rewards=[0.0, 0.0],
+                infra_failed=[True, True],
+            )
+            is None
+        )
+        # Remaining scored rollout passed, while one crashed -> harder over 1 scored attempt.
+        sig_path = pool.report(
+            pool.tasks[0],
+            rewards=[1.0, 0.0],
+            traces=["ok", "container timeout"],
+            infra_failed=[False, True],
+        )
+        assert sig_path is not None
+        payload = json.loads(sig_path.read_text(encoding="utf-8"))
+        assert payload["direction"] == "harder"
+        assert payload["solved"] == 1
+        assert payload["total"] == 1
+        rec_crash = pool.run.path / payload["attempts"][1]
+        header, _ = rollout_record.read_record(rec_crash)
+        assert header["infra_failed"] is True
+        assert header["status"] == "error"
+
+    def test_evolve_cli_root_flag_and_verifier_cmd(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         seen: list[tuple[list[str], dict[str, str] | None]] = []
@@ -177,7 +239,76 @@ class TestArtRLSDK:
         assert rc == 0
         assert len(seen) == 1
         cmd, env = seen[0]
-        assert "--root" not in cmd
-        assert cmd[-4:] == ["--once", "--dry", "--limit", "1"]
-        assert env is not None and env["TRL_BASE"] == str(exp_dir.resolve())
-        assert env["EVOLVE_REWRITE_BUDGET_SEC"] == "3600"
+        assert "--root" in cmd
+        assert env is not None and env["ART_RL_ROOT"] == str(exp_dir.resolve())
+        assert "EVOLVE_REWRITE_BUDGET_SEC" not in env
+
+        seen.clear()
+        rc_repro = cli.main(
+            ["evolve", "--reproduce", "--root", str(exp_dir), "--once", "--dry"]
+        )
+        assert rc_repro == 0
+        cmd_r, env_r = seen[0]
+        assert "--root" not in cmd_r
+        assert env_r is not None and env_r["TRL_BASE"] == str(exp_dir.resolve())
+        assert env_r["EVOLVE_REWRITE_BUDGET_SEC"] == "3600"
+
+    def test_rewrite_pipeline_shell_verifier(self, tmp_path: Path) -> None:
+        from evolve.rewrite_pipeline import (
+            _shell_verifier,
+            RewriteCandidate,
+            RewritePipeline,
+        )
+
+        root_dir = tmp_path / "exp-verify"
+        pool = ArtRL.open(root_dir, seed_tasks=[{"label": "t1", "prompt": "v0"}])
+        pool.report(pool.tasks[0], rewards=[0.0, 0.0], traces=["fail", "fail"])
+
+        pipeline = RewritePipeline(root_dir)
+        reject_v = _shell_verifier("echo bad >&2; exit 1")
+        out_rej = pipeline.step(
+            author=lambda _req: RewriteCandidate(prompt="v1"),
+            verifier=reject_v,
+        )
+        assert len(out_rej) == 1 and out_rej[0].status == "rejected"
+        assert "bad" in out_rej[0].reason
+
+        pool.report(pool.tasks[0], rewards=[0.0, 0.0], traces=["fail", "fail"])
+        check_py = (
+            "import json, os; "
+            "d = json.load(open(os.environ['ART_RL_CANDIDATE_JSON'])); "
+            "assert d['candidate']['prompt'] == 'v1'"
+        )
+        accept_v = _shell_verifier(f'{sys.executable} -c "{check_py}"')
+        out_ok = pipeline.step(
+            author=lambda _req: RewriteCandidate(prompt="v1"),
+            verifier=accept_v,
+        )
+        assert len(out_ok) == 1 and out_ok[0].status == "accepted"
+
+    def test_rewrite_pipeline_yaml_config_loading(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from evolve import rewrite_pipeline as rp
+
+        cfg_path = tmp_path / "skyrl_evolve.yaml"
+        root_dir = tmp_path / "exp-yaml"
+        cfg_path.write_text(
+            f"trainer_name: skyrl\nart_rl_root: {root_dir}\nevolve:\n  author: codex\n  parallel: 2\n  max_rewrites: 3\n",
+            encoding="utf-8",
+        )
+        seen: dict[str, object] = {}
+
+        def fake_run_loop(self, **kw):
+            seen["root"] = self.root
+            seen.update(kw)
+            return []
+
+        monkeypatch.setattr(rp.RewritePipeline, "run_loop", fake_run_loop)
+        rc = rp.main(["--config", str(cfg_path), "--once", "--parallel", "5"])
+        assert rc == 0
+        assert seen["root"] == root_dir.resolve()
+        assert seen["author"] == "codex"
+        assert seen["parallel"] == 5
+        assert seen["max_rewrites"] == 3
+        assert seen["once"] is True

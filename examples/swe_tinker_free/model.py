@@ -19,7 +19,33 @@ import dataclasses
 from typing import Any
 
 FREE_MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
+PAID_MINI_MODEL = "thinkingmachines/Inkling-2-Mini"
 FREE_CONTEXT = 65536
+
+
+def prices_for_model(model: str):
+    """Return Tinker ``Prices`` rate card for ``model`` ($0 for ``:free``)."""
+    from backbone.tinker import generate as gen_mod
+
+    if model.endswith(":free"):
+        return gen_mod.Prices(0.0, 0.0, 0.0, 0.0, source="Tinker: " + model)
+    if ":peft:262144" in model:
+        return gen_mod.Prices(
+            prefill=0.15,
+            cached_prefill=0.015,
+            sample=0.50,
+            train=1.50,
+            source="thinkingmachines.ai/tinker/pricing Inkling-2-Mini 256K",
+        )
+    if "Inkling-2-Mini" in model:
+        return gen_mod.Prices(
+            prefill=0.15,
+            cached_prefill=0.015,
+            sample=0.50,
+            train=0.75,
+            source="thinkingmachines.ai/tinker/pricing Inkling-2-Mini 64K",
+        )
+    return gen_mod.Prices(0.0, 0.0, 0.0, 0.0, source="Tinker: " + model)
 
 
 def require_model(model: str, *, allow_paid: bool = False) -> str:
@@ -49,17 +75,19 @@ class TurnTrace:
 class InklingChat:
     """Wrapper over ``tml_renderers.renderers.Inkling2`` for multi-turn chat."""
 
-    def __init__(self, effort: float | None = 1.0) -> None:
+    def __init__(self, effort: float | None = 0.0) -> None:
         from tml_renderers import renderers
 
         self.renderer = renderers.Inkling2(effort=effort)
         self.tokenizer = self.renderer.tokenizer
 
-    def render_payload(self, system: str, messages: list[dict[str, Any]]):
-        """Render ``miniswe_agent`` payload messages -> ``(prompt_tokens, parser)``."""
-        from tml_renderers import chat
-
-        raw = [{"role": "system", "content": system}]
+    @staticmethod
+    def _normalize_messages(
+        messages: list[dict[str, Any]], *, system: str | None = None
+    ) -> list[dict[str, str]]:
+        raw: list[dict[str, str]] = (
+            [{"role": "system", "content": system}] if system is not None else []
+        )
         for m in messages:
             c = m.get("content", "")
             text = (
@@ -67,10 +95,49 @@ class InklingChat:
                 if isinstance(c, list)
                 else str(c)
             )
-            raw.append({"role": m["role"], "content": text})
-        om = chat.OpenAIMessage.from_openai_chat_dicts(raw)
-        spans, parser = self.renderer.render_for_completion(om)
+            raw.append({"role": str(m["role"]), "content": text})
+        return raw
+
+    def render_payload(self, system: str, messages: list[dict[str, Any]]):
+        """Render ``miniswe_agent`` payload messages -> ``(prompt_tokens, parser)``."""
+        spans, _om, parser = self.render_spans(system, messages)
         return [t for s in spans for t in s.span.tokens], parser
+
+    def render_spans(self, system: str, messages: list[dict[str, Any]]):
+        """Render payload -> ``(TokenSpans, OpenAIMessageList, parser)`` for TITO."""
+        from tml_renderers import chat
+
+        om = chat.OpenAIMessage.from_openai_chat_dicts(
+            self._normalize_messages(messages, system=system)
+        )
+        spans, parser = self.renderer.render_for_completion(om)
+        return spans, om, parser
+
+    def bridge_payload(
+        self,
+        prefix_spans: list[Any],
+        last_completion_tokens: list[int],
+        history_om: Any,
+        system: str,
+        all_messages: list[dict[str, Any]],
+        new_messages: list[dict[str, Any]],
+    ):
+        """Extend prior rendered spans + raw completion tokens with new env messages (TITO)."""
+        from tml_renderers import chat
+
+        prefix = list(prefix_spans) + [
+            chat.TokenSpan(chat.EncodedTextTokenSpan(list(last_completion_tokens)))
+        ]
+        next_om = chat.OpenAIMessage.from_openai_chat_dicts(
+            self._normalize_messages(new_messages)
+        )
+        full_spans, _delta, parser = self.renderer.bridge_to_next_turn(
+            prefix, history_om, next_om
+        )
+        full_om = chat.OpenAIMessage.from_openai_chat_dicts(
+            self._normalize_messages(all_messages, system=system)
+        )
+        return full_spans, full_om, parser
 
     def stop(self) -> list[int]:
         return list(self.renderer.stop())
@@ -119,6 +186,11 @@ class TinkerEpisodeAdapter:
         self.sem = sem or asyncio.Semaphore(16)
         self.meter = meter
         self.traces: list[TurnTrace] = []
+        self._prev_tokens: list[int] = []
+        self._prefix_spans: list[Any] | None = None
+        self._history_om: Any = None
+        self._last_completion: list[int] = []
+        self._msg_count = 0
 
     async def complete(
         self, session_id: str, payload: dict[str, Any]
@@ -126,10 +198,37 @@ class TinkerEpisodeAdapter:
         import tinker
 
         _ = session_id
-        prompt_ids, parser = self.chat.render_payload(
-            payload.get("system", ""),
-            payload.get("messages", []),
-        )
+        system = payload.get("system", "")
+        messages = list(payload.get("messages", []))
+        spans: list[Any] | None = None
+        om: Any = None
+        if (
+            hasattr(self.chat, "bridge_payload")
+            and self._prefix_spans is not None
+            and self._last_completion
+            and 0 < self._msg_count < len(messages)
+            and messages[self._msg_count].get("role") == "assistant"
+        ):
+            new_msgs = messages[self._msg_count + 1 :]
+            try:
+                spans, om, parser = self.chat.bridge_payload(
+                    self._prefix_spans,
+                    self._last_completion,
+                    self._history_om,
+                    system,
+                    messages,
+                    new_msgs,
+                )
+                prompt_ids = [t for s in spans for t in s.span.tokens]
+            except Exception:  # noqa: BLE001 -- fall back to full render if history edited
+                spans = None
+                om = None
+        if spans is None:
+            if hasattr(self.chat, "render_spans"):
+                spans, om, parser = self.chat.render_spans(system, messages)
+                prompt_ids = [t for s in spans for t in s.span.tokens]
+            else:
+                prompt_ids, parser = self.chat.render_payload(system, messages)
         avail = self.max_context_tokens - len(prompt_ids) - 64
         if avail <= 64:
             return {
@@ -156,7 +255,22 @@ class TinkerEpisodeAdapter:
         tokens = list(seq.tokens)
         logprobs = [float(x) for x in (seq.logprobs or [0.0] * len(tokens))]
         if self.meter is not None:
-            self.meter.reserve(prefill=len(prompt_ids), sample=len(tokens))
+            prev_len = len(self._prev_tokens)
+            cached = (
+                prev_len
+                if prev_len and prompt_ids[:prev_len] == self._prev_tokens
+                else 0
+            )
+            self.meter.reserve(
+                prefill=len(prompt_ids) - cached,
+                cached_prefill=cached,
+                sample=len(tokens),
+            )
+        self._prev_tokens = list(prompt_ids) + tokens
+        self._prefix_spans = list(spans) if spans is not None else None
+        self._history_om = om
+        self._last_completion = tokens
+        self._msg_count = len(messages)
         text, thinking_chars, parse_err = self.chat.parse(parser, tokens)
         stop_reason = "length" if str(seq.stop_reason) == "length" else "end_turn"
         self.traces.append(

@@ -403,22 +403,44 @@ def _extract_root_arg(args: list[str]) -> tuple[Path | None, list[str]]:
     return root, rest
 
 
+def _is_reproduce_mode(args: list[str]) -> bool:
+    for idx, arg in enumerate(args):
+        if arg == "--reproduce" or arg == "--mode=reproduce":
+            return True
+        if arg == "--mode" and idx + 1 < len(args) and args[idx + 1] == "reproduce":
+            return True
+    return False
+
+
 def _cmd_evolve(repo_root: Path, extra_args: list[str]) -> int:
     script = repo_root / "evolve" / "run_loop.py"
-    if not script.is_file():
+    raw_args = _strip_leading_double_dash(extra_args)
+    reproduce_mode = _is_reproduce_mode(raw_args)
+    if script.is_file():
+        target = [sys.executable, str(script)]
+    elif _has_package("evolve", "evolve.run_loop"):
+        target = [sys.executable, "-m", "evolve.run_loop"]
+    else:
         print(
             f"Error: evolve loop entry point not found at {script}.\n"
-            "Run from a ART-RL checkout or install editable (`uv pip install -e .`).",
+            "Install art-rl (`uv pip install -e .`) or run from an ART-RL checkout.",
             file=sys.stderr,
         )
         return 1
-    root_dir, forwarded = _extract_root_arg(_strip_leading_double_dash(extra_args))
-    cmd = [sys.executable, str(script), *forwarded]
+
+    root_dir, stripped = _extract_root_arg(raw_args)
     env = _build_env(repo_root)
-    if root_dir is not None:
-        env["TRL_BASE"] = str(root_dir)
-    if "--dry" in forwarded:
-        env.setdefault("EVOLVE_REWRITE_BUDGET_SEC", "3600")
+    if reproduce_mode:
+        cmd = [*target, *stripped]
+        if root_dir is not None:
+            env["ART_RL_ROOT"] = str(root_dir)
+            env["TRL_BASE"] = str(root_dir)
+        if "--dry" in stripped:
+            env.setdefault("EVOLVE_REWRITE_BUDGET_SEC", "3600")
+    else:
+        cmd = [*target, *raw_args]
+        if root_dir is not None:
+            env["ART_RL_ROOT"] = str(root_dir)
     return _run_subprocess(cmd, env=env)
 
 

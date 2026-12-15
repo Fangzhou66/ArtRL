@@ -17,8 +17,7 @@
 #                 (which lays out one dry-run directory under <root>/runs/)
 #
 # Credentials, from the environment (never written by this script):
-#   DAYTONA_API_KEY   in ~/.config/daytona/env (the trainer runs as a systemd user
-#                     unit and reads it from there; an export alone does not reach it)
+#   DAYTONA_API_KEY   exported in your shell or in ~/.config/daytona/env
 #   ANTHROPIC_API_KEY the rewriter's Claude Code; ANTHROPIC_BASE_URL optional
 #   SYNTH_ENV_FILE    a file with OPENAI_API_KEY=... for the OpenAI-compatible endpoint
 #   SYNTH_API_BASE    that endpoint, e.g. https://api.openai.com/v1 (/chat/completions
@@ -135,10 +134,12 @@ fi
 
 echo "== credentials (values are not printed)"
 DAYTONA_FILE=$HOME/.config/daytona/env
-if [ -f "$DAYTONA_FILE" ] && grep -q '^\(export \)\{0,1\}DAYTONA_API_KEY=.' "$DAYTONA_FILE"; then
+if [ -n "${DAYTONA_API_KEY:-}" ]; then
+    ok "DAYTONA_API_KEY set in environment"
+elif [ -f "$DAYTONA_FILE" ] && grep -q '^\(export \)\{0,1\}DAYTONA_API_KEY=.' "$DAYTONA_FILE"; then
     ok "DAYTONA_API_KEY in ~/.config/daytona/env"
 else
-    problem "DAYTONA_API_KEY=... in ~/.config/daytona/env (the trainer unit reads it there)"
+    problem "DAYTONA_API_KEY in environment or ~/.config/daytona/env"
 fi
 check "ANTHROPIC_API_KEY set${ANTHROPIC_BASE_URL:+ (base $ANTHROPIC_BASE_URL)}" \
     "ANTHROPIC_API_KEY (the rewriter's Claude Code, set EVOLVE_CLAUDE_MODEL to override)" test -n "${ANTHROPIC_API_KEY:-}"
@@ -169,10 +170,14 @@ for t in CODEX JQ CLAUDE; do
     name=$(tr '[:upper:]' '[:lower:]' <<< "$t")
     check "$name ${!t}" "$name on PATH (or ${t}_BIN)" test -n "${!t}"
 done
-if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
-    ok "systemd user session"
+if [ "${TRL_USE_SYSTEMD:-0}" = 1 ]; then
+    if command -v systemctl >/dev/null && command -v systemd-run >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+        ok "systemd user session (TRL_USE_SYSTEMD=1)"
+    else
+        problem "TRL_USE_SYSTEMD=1 requires an active systemd user session"
+    fi
 else
-    problem "a systemd user session (start.sh runs trainer and loop as user units)"
+    ok "launch mode: detached process group (no systemd or sudo required)"
 fi
 
 echo "== layout"

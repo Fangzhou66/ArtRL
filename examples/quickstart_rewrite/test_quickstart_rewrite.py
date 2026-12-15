@@ -92,3 +92,27 @@ def test_reproduce_presets_cover_three_scales(monkeypatch) -> None:
     assert applied["EVOLVE_HARDER_CROSSCHECK"] == "1"
     assert applied["EVOLVE_PUBLISH_WEAK_AUDIT"] == "reject_defects_no_trap"
     assert "EVOLVE_WORKERS" not in applied
+
+
+def test_invoke_cli_author_claude_disables_tools(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    from evolve import rewrite_pipeline as rp
+
+    seen: dict[str, object] = {}
+
+    def fake_run(cmd, **_kwargs):
+        seen["cmd"] = cmd
+        return SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps({"result": '{"prompt": "new", "reason": "ok"}'}),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    text, _meta = rp.invoke_cli_author("claude", "hello", tmp_path / "sess")
+    cmd = list(seen["cmd"])  # type: ignore[arg-type]
+    idx = cmd.index("--tools")
+    assert cmd[idx + 1] == ""
+    assert "new" in text

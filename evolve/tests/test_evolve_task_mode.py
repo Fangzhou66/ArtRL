@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""evolve_ondella.py --task: one task's pending signals in a process of its
+"""reproduce_loop.py --task: one task's pending signals in a process of its
 own, locked per task, kept apart from a whole-root loop, folding under a lock
 shared by the root's task processes, and finalizing only its own leftovers."""
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import finalize_interrupted_traces as fit
 import pytest
 import test_evolve_lineage as tl
@@ -87,7 +87,7 @@ def test_task_mode_handles_only_its_task(tmp_path, monkeypatch):
     rounds = []
     real = od.run_round
     monkeypatch.setattr(od, "run_round", lambda *a, **kw: rounds.append(kw) or real(*a, **kw))
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella.py", "--task", "tw_a"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop.py", "--task", "tw_a"])
     od.main()
     assert rounds[0]["only"] == "tw_a" and rounds[0]["workers"] == 1
     assert [s["signal"]["task"] for s in seen] == ["tw_a"]

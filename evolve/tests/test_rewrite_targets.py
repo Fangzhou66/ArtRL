@@ -75,7 +75,7 @@ def test_target_band_rejects_a_malformed_band(monkeypatch, spec) -> None:
 import json  # noqa: E402
 
 import evolve_codex as ec  # noqa: E402
-import evolve_ondella as od  # noqa: E402
+import reproduce_loop as od  # noqa: E402
 import test_blind_verifier as tb  # noqa: E402
 import test_evolve_lineage as tl  # noqa: E402
 from tmax import rollout_record  # noqa: E402

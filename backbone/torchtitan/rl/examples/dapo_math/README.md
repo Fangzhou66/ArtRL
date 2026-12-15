@@ -31,7 +31,7 @@ export PYTHONPATH="$PWD:$PWD/backbone/torchtitan/core:${PYTHONPATH:-}"
 
 ## Run the 2-GPU Qwen3-0.6B Smoke Test
 
-Point `--hf_assets_path` at your local `Qwen3-0.6B` weights and optionally set `ART_RL_ROOT` to emit `ArtRL` signals and enable live mix reloads (`art-rl evolve --mode examples --root $ART_RL_ROOT` can run against the same root):
+Point `--hf_assets_path` at your local `Qwen3-0.6B` weights and optionally set `ART_RL_ROOT` to emit `ArtRL` signals and enable live mix reloads (`art-rl evolve --root $ART_RL_ROOT` can run against the same root):
 
 ```bash
 export ART_RL_ROOT=./exp/dapo-math-smoke

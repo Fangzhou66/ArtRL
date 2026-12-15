@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import evolve_codex as ec  # noqa: E402
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 from tmax import layout  # noqa: E402
 

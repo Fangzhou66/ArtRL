@@ -27,7 +27,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import rewrite_workspace as rw_workspace
 from tmax import layout, rollout_record
 
@@ -1011,7 +1011,7 @@ def test_loop_refuses_to_start_when_the_budget_leaves_no_session_time(
     monkeypatch.setenv(
         "EVOLVE_REWRITE_BUDGET_SEC", str(od.ec.FINAL_VALIDATION_RESERVE_SEC)
     )
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella.py", "--once"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop.py", "--once"])
 
     with pytest.raises(SystemExit) as raised:
         od.main()

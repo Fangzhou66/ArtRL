@@ -86,7 +86,7 @@ torchtitan = "backbone/torchtitan/core/torchtitan"
 
 [tool.setuptools.packages.find]
 where = [".", "backbone/torchtitan/core"]
-include = ["art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"]
+include = ["art_rl*", "backbone*", "evolve*", "harness*", "tmax*", "torchtitan*"]
 exclude = ["backbone.torchtitan.core*"]
 
 [tool.pytest.ini_options]

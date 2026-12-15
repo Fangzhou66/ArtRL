@@ -149,7 +149,8 @@ def test_cli_author(backend, monkeypatch, tmp_path):
         assert cmd[0] == backend
         assert "--model" in cmd and "test-model" in cmd
         assert "WANDB_API_KEY" not in kwargs["env"]
-        assert item["kind"] in kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
+        assert item["kind"] in prompt
         result = json.dumps([candidate])
         if backend == "claude":
             result = json.dumps({"result": result, "total_cost_usd": 0.01})
@@ -217,7 +218,7 @@ def test_calibrated_cli_uses_only_training_history(tmp_path, monkeypatch):
     (tmp_path / "val_results.jsonl").write_text("VALIDATION_SECRET")
 
     def run(cmd, **kwargs):
-        prompt = kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
         assert "VALIDATION_SECRET" not in prompt
         assert "MISSING_OPERAND" in prompt and '"recent_mean": 3.0' in prompt
         assert '"label": "peer"' in prompt
@@ -271,7 +272,7 @@ def test_trace_cli_reads_rollouts_and_memory_not_validation(cli, tmp_path, monke
     (tmp_path / "val_results.jsonl").write_text("VALIDATION_SECRET")
 
     def run(cmd, **kwargs):
-        prompt = kwargs["input"]
+        prompt = kwargs["input"] if kwargs.get("input") is not None else cmd[-1]
         assert "VALIDATION_SECRET" not in prompt
         assert "STUDENT_TRACE" in prompt and '"target": 30' in prompt
         assert '"mixed_peers": [{"numbers": [2, 3, 5, 7]' in prompt

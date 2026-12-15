@@ -4804,7 +4804,7 @@ def _trace_counts(traces: Path) -> tuple[int, int] | None:
 
 
 # EVOLVE_HISTORY_OUTCOME_ONLY (with EVOLVE_NO_HISTORY; default off): traces/history holds only
-# outcomes.md (evolve_ondella._write_history_outcomes), named by this one line instead of the history pointer.
+# outcomes.md (reproduce_loop._write_history_outcomes), named by this one line instead of the history pointer.
 HISTORY_OUTCOMES_POINTER = (
     "traces/history/outcomes.md lists each earlier version of this task with only "
     "its rewrite direction and measured solve count.\n"
@@ -4820,7 +4820,7 @@ def history_outcome_only() -> bool:
 
 
 # EVOLVE_HISTORY_HARDER (with EVOLVE_NO_HISTORY; default off): a "harder" rewrite gets the full history,
-# as with EVOLVE_NO_HISTORY off; every other job keeps the no-history behaviour. evolve_ondella.history_harder
+# as with EVOLVE_NO_HISTORY off; every other job keeps the no-history behaviour. reproduce_loop.history_harder
 # adds the warning and the EVOLVE_HISTORY_OUTCOME_ONLY conflict check.
 def no_history_for(job: str | None) -> bool:
     """EVOLVE_NO_HISTORY as it applies to a rewrite of ``job``; None means the job is not known."""
@@ -4831,7 +4831,7 @@ def no_history_for(job: str | None) -> bool:
 
 def easier_outcome_fact() -> bool:
     """EVOLVE_EASIER_OUTCOME_FACT=1, which takes effect only together with EVOLVE_NO_HISTORY=1
-    (evolve_ondella.easier_outcome_fact adds the warning and the conflict check)."""
+    (reproduce_loop.easier_outcome_fact adds the warning and the conflict check)."""
     return (
         os.environ.get("EVOLVE_NO_HISTORY", "0") == "1"
         and os.environ.get("EVOLVE_EASIER_OUTCOME_FACT", "0") == "1"
@@ -4840,7 +4840,7 @@ def easier_outcome_fact() -> bool:
 
 def harder_help_diff() -> bool:
     """EVOLVE_HARDER_HELP_DIFF=1, which takes effect only together with EVOLVE_NO_HISTORY=1
-    (evolve_ondella.harder_help_diff adds the warning and the conflict check)."""
+    (reproduce_loop.harder_help_diff adds the warning and the conflict check)."""
     return (
         os.environ.get("EVOLVE_NO_HISTORY", "0") == "1"
         and os.environ.get("EVOLVE_HARDER_HELP_DIFF", "0") == "1"
@@ -4849,7 +4849,7 @@ def harder_help_diff() -> bool:
 
 def harder_decisive_help() -> bool:
     """EVOLVE_HARDER_DECISIVE_HELP=1, which takes effect only together with EVOLVE_NO_HISTORY=1
-    (evolve_ondella.harder_decisive_help adds the warning and the conflict check)."""
+    (reproduce_loop.harder_decisive_help adds the warning and the conflict check)."""
     return (
         os.environ.get("EVOLVE_NO_HISTORY", "0") == "1"
         and os.environ.get("EVOLVE_HARDER_DECISIVE_HELP", "0") == "1"
@@ -4863,7 +4863,7 @@ def history_outcomes_staged(traces: Path) -> bool:
 
 def _rewrite_context(traces: Path) -> tuple[str, str]:
     """The author prompt's first line and its LAST MIXED VERSION paragraph,
-    from traces/context.json (evolve_ondella._stage_rewrite_context, staged
+    from traces/context.json (reproduce_loop._stage_rewrite_context, staged
     under EVOLVE_REWRITE_CONTEXT); empty strings for what it does not hold,
     and both empty without it."""
     try:

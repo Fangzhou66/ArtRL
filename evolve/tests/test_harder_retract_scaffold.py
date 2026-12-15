@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import feedback_loop  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import task_size as ts  # noqa: E402

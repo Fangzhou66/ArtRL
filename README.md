@@ -99,7 +99,7 @@ Replay that exact `12/12 -> signal -> r3 rewrite -> 10/12` cycle locally in unde
 python -m examples.quickstart_rewrite.demo
 ```
 
-Integrating into any custom trainer (`TorchTitan`, `Tinker`, `veRL`, `TRL`, `OpenRLHF`) takes 5 lines using the seed format in [`examples/quickstart_rewrite/tasks.jsonl`](examples/quickstart_rewrite/tasks.jsonl):
+Integrating into any custom trainer (`TorchTitan`, `SkyRL`, `Tinker`, `veRL`, `TRL`, `OpenRLHF`) takes 5 lines using the seed format in [`examples/quickstart_rewrite/tasks.jsonl`](examples/quickstart_rewrite/tasks.jsonl):
 
 ```python
 from art_rl import ArtRL
@@ -107,13 +107,13 @@ from art_rl import ArtRL
 pool = ArtRL.open("./exp-my-rl", seed_tasks="examples/quickstart_rewrite/tasks.jsonl", run="grpo-run-1")
 
 for step in range(num_steps):
-    batch = pool.sample(32)                              # auto hot-reloads evolved tasks
+    batch = pool.sample(32)                              # auto hot-reloads evolved tasks (or `pool.sync(loader_batch)`)
     rewards, traces = run_your_rl_step(batch)            # your existing RL trainer
     for task, r, t in zip(batch, rewards, traces):
-        pool.report(task, rewards=r, traces=t)           # emits harder/easier signals on 0-variance groups
+        pool.report(task, rewards=r, traces=t)           # pass `infra_failed=[...]` to exclude crashed rollouts
 ```
 
-In live training, run the asynchronous rewriter beside your trainer in a second terminal (`art-rl evolve` invokes a local `claude` or `codex` coding-agent CLI using your configured API key such as `ANTHROPIC_API_KEY`, plus a sandbox backend such as `DAYTONA_API_KEY`):
+In live training, run the asynchronous rewriter beside your trainer in a second terminal (`art-rl evolve` runs the lightweight `claude` or `codex` pipeline directly against `--root`; pass `--verifier-cmd` if you want each candidate tested before publishing):
 
 ```bash
 art-rl evolve --root ./exp-my-rl                         # add `--once --dry --limit 1` for a dry-run inspect pass
@@ -231,4 +231,4 @@ Full CPU suites (matching [`.github/workflows/unit_test_cpu.yaml`](.github/workf
 
 ## Contributing, Acknowledgements &amp; License
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, and Yihang Yao for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).

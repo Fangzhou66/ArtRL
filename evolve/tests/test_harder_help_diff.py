@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evolve_codex as ec  # noqa: E402
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import feedback_loop  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_history_outcome_only as oo  # noqa: E402
@@ -204,7 +204,7 @@ def test_conflicting_flags_are_refused(monkeypatch, other, value):
         with pytest.raises(ValueError, match="cannot be combined"):
             eo.harder_help_diff()
     _clean(monkeypatch, EVOLVE_HARDER_HELP_DIFF="1", **{other: value})
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella", "--once"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop", "--once"])
     with pytest.raises(ValueError, match="cannot be combined"):
         eo.main()
 

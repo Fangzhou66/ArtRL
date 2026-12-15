@@ -123,7 +123,7 @@ def test_long_commands_are_cut(tmp_path):
 
 # -- wiring: the loop stages it under EVOLVE_HIER_MEMORY ---
 
-import evolve_ondella as od  # noqa: E402
+import reproduce_loop as od  # noqa: E402
 import test_evolve_lineage as tl  # noqa: E402
 
 

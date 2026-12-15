@@ -56,11 +56,11 @@ finalize_interrupted_traces), reproducible (a rewrite directory holds the
 input revision it started from, the records it read, and every session).
 
 Usage:
-  evolve_ondella.py --once                         one round, then exit
-  evolve_ondella.py --interval 120 --workers 16    continuous
-  evolve_ondella.py --once --dry --only <task>     handle, publish nothing
-  evolve_ondella.py --signal <run>/<task>--g<N>    replay one handled signal (dry)
-  evolve_ondella.py --task <task>                  one task's pending signals, in a
+  reproduce_loop.py --once                         one round, then exit
+  reproduce_loop.py --interval 120 --workers 16    continuous
+  reproduce_loop.py --once --dry --only <task>     handle, publish nothing
+  reproduce_loop.py --signal <run>/<task>--g<N>    replay one handled signal (dry)
+  reproduce_loop.py --task <task>                  one task's pending signals, in a
                                                    process of its own (see acquire_task_lock)
 """
 
@@ -1756,7 +1756,7 @@ def acquire_singleton(lock_path: Path) -> int:
         holder = os.pread(fd, 4096, 0).decode(errors="replace").strip()
         os.close(fd)
         raise SystemExit(
-            f"evolve_ondella: another instance already runs over "
+            f"reproduce_loop: another instance already runs over "
             f"{lock_path.parent} ({holder or 'holder unknown'}). Stop it "
             f"first -- restart_evolve.sh does -- rather than start a second."
         ) from None
@@ -1766,7 +1766,7 @@ def acquire_singleton(lock_path: Path) -> int:
     if holder and f"host={host} " not in holder and age < LOCK_STALE_SEC:
         os.close(fd)
         raise SystemExit(
-            f"evolve_ondella: another instance runs over {lock_path.parent} "
+            f"reproduce_loop: another instance runs over {lock_path.parent} "
             f"on a different node, heartbeat {age:.0f}s old ({holder}). Stop "
             f"it there; if it is already dead, its heartbeat goes stale after "
             f"{LOCK_STALE_SEC}s and this start will go through."
@@ -1805,7 +1805,7 @@ def acquire_task_lock(root: layout.Root, task: str) -> tuple[int, int]:
         holder = os.pread(root_fd, 4096, 0).decode(errors="replace").strip()
         os.close(root_fd)
         raise SystemExit(
-            f"evolve_ondella: a whole-root loop runs over {path.parent} "
+            f"reproduce_loop: a whole-root loop runs over {path.parent} "
             f"({holder or 'holder unknown'}); --task {task} would race it"
         ) from None
     task_fd = acquire_singleton(path.parent / "locks" / f"{layout.safe(task)}.lock")

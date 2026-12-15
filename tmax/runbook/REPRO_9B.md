@@ -10,12 +10,13 @@ prepares the data, experiment root, and run config before starting through
 
 ## Prerequisites & API Keys
 
-1. **Linux GPU host**: 8 GPUs (H100 80 GB per GPU in the paper's 16-node run), a
-   systemd user session, the CUDA training virtualenv (`uv sync --project tmax/runbook`,
+1. **Linux GPU host**: 8 GPUs (H100 80 GB per GPU in the paper's 16-node run),
+   the CUDA training virtualenv (`uv sync --project tmax/runbook`,
    see [RUNBOOK.md](RUNBOOK.md)), and `Qwen/Qwen3.5-9B` (`hf download Qwen/Qwen3.5-9B`).
+   No `systemd` user session or `sudo` is required; `start.sh` and `restart_evolve.sh`
+   launch detached process groups by default (`TRL_USE_SYSTEMD=1` enables optional user units).
 2. **Daytona API key (`DAYTONA_API_KEY`)**: required for isolated task sandboxes.
-   Export it in your shell **and** write `DAYTONA_API_KEY=...` to `~/.config/daytona/env`
-   (the trainer runs as a systemd user unit and reads it from there).
+   Export it in your shell (or write `DAYTONA_API_KEY=...` to `~/.config/daytona/env`).
 3. **Claude API key (`ANTHROPIC_API_KEY`)**: required by the task-rewriting coding
    agent (`claude` CLI on `PATH`; override model with `EVOLVE_CLAUDE_MODEL`, and
    optionally set `ANTHROPIC_BASE_URL`).
@@ -78,7 +79,7 @@ bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b --venv /abs/venv \
 set -a; . tmax/runbook/rltrain.env; . /abs/exp/qwen35-9b-inputs/qwen35_9b.run.env; set +a
 export DAYTONA_API_KEY=... ANTHROPIC_API_KEY=...
 
-# 3. Start the evolve loop (systemd user unit; logs to $TRL_BASE/evolution/loop.log).
+# 3. Start the evolve loop (detached background process; logs to $TRL_BASE/evolution/loop.log).
 #    Active rewrites work under EVOLVE_WORK_ROOT, by default node-local
 #    ~/.cache/art-rl/evolve_work/...; set it to a node-local disk if ~/.cache is not one.
 bash evolve/restart_evolve.sh "$EVOLVE_WORKERS" 120

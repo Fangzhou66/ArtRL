@@ -12,7 +12,7 @@ import time
 import pytest
 
 from tmax import layout
-from evolve import evolve_ondella as od
+from evolve import reproduce_loop as od
 from evolve.rewrite_admission import (
     admission_is_open,
 )

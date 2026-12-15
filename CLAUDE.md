@@ -9,7 +9,7 @@ every doc; this file is the map and the rules.
 | | |
 |---|---|
 | `art_rl/` | the torch-free Python SDK (`from art_rl import ArtRL` in `sdk.py`) and unified CLI (`cli.py` -> `art-rl info`, `test`, `tinker`, `evolve`, `eval`, `train`, `prepare-tb2`) |
-| `evolve/` | the rewrite loop: `run_loop.py` (public CLI entry point, delegating to `evolve_ondella.py`, which remains intact as a backward-compatible alias), `evolve_codex.py` (one rewrite session), `agents/` (the rewriting agents' prompts) |
+| `evolve/` | the rewrite loop: `run_loop.py` (public CLI entry point, defaulting to lightweight `rewrite_pipeline.py`, with opt-in `--reproduce` delegating to `reproduce_loop.py`), `evolve_codex.py` (one rewrite session), `agents/` (the rewriting agents' prompts) |
 | `tmax/` | the task: `grading.py`, `layout.py` (+ [`LAYOUT.md`](tmax/LAYOUT.md), the on-disk contract), the `prepare_*_data.py` builders, and the launchers in `tmax/runbook/` |
 | `harness/` | `sandbox/` (one container per task), `agents/` (the agent loops), `adapters/` (model wire proxies), and `generation.py` (the shared generation contract; imports nothing else here at run time, with lazy `harness/__init__.py`) |
 | `backbone/torchtitan/` | the RL engine (`rl/`), the trainer-side tmax glue (`tmax/`: `config_registry.py` with the recipes, `rollouter.py`, `data.py`, `env.py`, `rubric.py`), and the self-contained vendored TorchTitan core (`core/`). Not to be confused with the top-level `tmax/` |
@@ -51,7 +51,7 @@ art-rl info                                               # checkout, vendored t
 art-rl test [smoke|rl|evolve|tmax|examples|core|all]      # CPU pytest suites (default: rl; no GPU/keys)
 art-rl tinker check --tinker                              # pre-flight Tinker SDK, DPPO loss, and service
 art-rl tinker smoke --steps 6 --budget-usd 5              # ~6-step Qwen3.5-9B LoRA RL on alphabet_sort (--dry-run offline)
-art-rl evolve --once --dry --limit 1                      # dry-run one round via evolve/run_loop.py against $TRL_BASE
+art-rl evolve --root ./exp --once --dry --limit 1          # dry-run one round via evolve/run_loop.py
 art-rl prepare-tb2 --out JSONL                            # build the 89-task TB2.1 eval set
 art-rl eval --out DIR --data JSONL --model DIR            # TB2.1 eval via tmax/runbook/eval.sh (try --dry-run)
 art-rl train ...                                          # TorchTitan RL trainer (needs tmax/runbook GPU env)

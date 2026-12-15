@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_history_outcome_only as oo  # noqa: E402
 
@@ -165,7 +165,7 @@ def test_with_outcome_only_is_refused(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="cannot be combined"):
             eo.history_harder()
     # At startup: main() checks before it touches the root, the lock or the log.
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella", "--once"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop", "--once"])
     with pytest.raises(ValueError, match="EVOLVE_HISTORY_OUTCOME_ONLY"):
         eo.main()
 

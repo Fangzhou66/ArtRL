@@ -31,15 +31,15 @@ examples/swe_tinker_free/run.sh --smoke --base exp/swe-artrl
 examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 ```
 
-Paid Tinker models (for example `Qwen/Qwen3-8B` or `Qwen/Qwen3.5-4B`) are refused unless `--allow-paid` is passed explicitly:
+Paid Tinker models (for example `thinkingmachines/Inkling-2-Mini` — the paid 64K equivalent of `Inkling-2-Mini:free`, or `Qwen/Qwen3-8B`) are refused unless `--allow-paid` is passed explicitly:
 
 ```bash
-python3 -m examples.swe_tinker_free.train --base exp/swe-artrl --model Qwen/Qwen3-8B --allow-paid
+python3 -m examples.swe_tinker_free.train --base exp/swe-artrl --model thinkingmachines/Inkling-2-Mini --allow-paid
 ```
 
 ## Baseline Probe on ScaleAI/SWE-bench_Pro
 
-Before training, a 16-task baseline probe (`k=4`, 64 rollouts total across Go, JS, and Python with `effort=1.0`, `max_turns=80`, `time_budget=480s`, `Inkling-2-Mini:free`) established mixed-variance RL headroom at `$0` policy cost:
+Before training, a 16-task baseline probe (`k=4`, 64 rollouts total across Go, JS, and Python with `effort=1.0`, `max_turns=80`, `time_budget=480s`, `Inkling-2-Mini:free`) established mixed-variance RL headroom at `$0` policy cost (`train.py` defaults to `--effort 0.0` with `Inkling2.bridge_to_next_turn` TITO prefix-packed trajectories, `--lr 5e-6`, `--grad-clip-norm 1.0`, `--min-train-groups 3`, buffered mixed groups, and skips `protonmail/webclients` and `gravitational/teleport` which crash at container init):
 
 | Metric | Result |
 | --- | --- |
@@ -60,7 +60,7 @@ If you want a harder low-baseline subset for longer RL runs, pass `--lang go,js`
 | `data.py` | `ScaleAI/SWE-bench_Pro` + `scaleapi/SWE-bench_Pro-os@v2.0.0` sparse loader and `sandbox_dockerfile` |
 | `prepare.py` | Materializes `ArtRL` root (`data/mix/live.jsonl`) and held-out `evalsets/heldout.jsonl` |
 | `grader.py` | Extracts `/app` git diff vs `base_commit` and runs `bash /tests/test.sh` in a fresh sandbox |
-| `author.py` | Thin `evolve.rewrite_pipeline.RewritePipeline` runner with `SWE_PROMPT_OVERRIDE` and immutable repo checks |
+| `author.py` | Async `RewritePipeline` runner with `DaytonaSandbox` repo inspection, test evolution, and verifier validation |
 | `train.py` | Multi-turn GRPO/DPPO training loop (`training_samples_from_traces` + `backbone.tinker.loss.dppo_tv`) |
 | `report.py` | Summarizes `steps.jsonl`, `evals.jsonl`, and `evolution/ledger.jsonl` |
 | `test_swe_example.py` | Offline CPU unit tests (`art-rl test examples`) |

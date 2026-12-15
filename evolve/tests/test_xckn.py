@@ -18,7 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_xck as tx  # noqa: E402
 import test_xckc as tc  # noqa: E402

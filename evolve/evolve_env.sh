@@ -8,7 +8,7 @@
 # The evolve loop's environment for one experiment root, shared by
 # restart_evolve.sh (the unit) and a foreground dev round. Source it with
 # TRL_PROFILE, TRL_BASE and SYNTH_ENV_FILE set (TRL_VENV too, unless the profile
-# names it); it exports everything evolve_ondella.py reads and leaves PY, TT,
+# names it); it exports everything reproduce_loop.py reads and leaves PY, TT,
 # EVO, UNIT and LOG set for the caller.
 #
 #   TRL_PROFILE=example TRL_BASE=<root> SYNTH_ENV_FILE=<env file> TT_DAYTONA_CPU=1 \
@@ -56,7 +56,8 @@ if [ "$EVOLVE_WORK_ROOT" = none ]; then unset EVOLVE_WORK_ROOT; else export EVOL
 # Without the daytona env, structural revalidation fails `no_docker`; without
 # SYNTH_ENV_FILE the loop dies at startup with `no OPENAI_API_KEY`.
 # shellcheck disable=SC1090
-. ~/.config/daytona/env
+[ -f "$HOME/.config/daytona/env" ] && . "$HOME/.config/daytona/env"
+: "${DAYTONA_API_KEY:?set DAYTONA_API_KEY or configure ~/.config/daytona/env}"
 : "${SYNTH_ENV_FILE:?set SYNTH_ENV_FILE to the env file holding the rewriter model credentials}"
 export SYNTH_ENV_FILE
 export TRL_PROFILE TRL_BASE TRL_VENV TRL_TT=$TT PYTHONPATH=$TT

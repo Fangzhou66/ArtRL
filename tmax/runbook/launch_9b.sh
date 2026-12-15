@@ -376,9 +376,16 @@ start_timer() {
     fi
 }
 
+has_systemd_user() {
+    [ "${TRL_USE_SYSTEMD:-0}" = 1 ] \
+        && command -v systemctl >/dev/null 2>&1 \
+        && command -v systemd-run >/dev/null 2>&1 \
+        && systemctl --user show-environment >/dev/null 2>&1
+}
+
 start_ckpt_timers() {
-    if ! command -v systemd-run >/dev/null 2>&1; then
-        echo "[launch] no systemd-run here; run these yourself for a copy off the box:" >&2
+    if ! has_systemd_user; then
+        echo "[launch] no systemd timer mode (TRL_USE_SYSTEMD=${TRL_USE_SYSTEMD:-0}); run these yourself if needed:" >&2
         echo "[launch]   TRL_BASE=$TRL_BASE bash $HERE/ckpt_mirror.sh" >&2
         echo "[launch]   TRL_BASE=$TRL_BASE TRL_MODEL=$TRL_MODEL $TRL_VENV/bin/python $HERE/ckpt_export.py" >&2
         return 0
@@ -405,43 +412,54 @@ if [ "$DRY_RUN" = 1 ]; then
     exit 0
 fi
 
-# Independent service survives a controller or training-cgroup kill.
-# Inside a Slurm job there is no systemd --user session; skip the recorder
-# rather than let set -e end the launch (CoreWeave job 64 died here).
-if [ "${RL_RECORD_FORENSICS:-1}" = 1 ] && ! command -v systemd-run >/dev/null 2>&1; then
-    echo "[launch] WARNING: no systemd-run here; failure recorder not started" >&2
-elif [ "${RL_RECORD_FORENSICS:-1}" = 1 ]; then
+# Independent helper processes stay detached from controller kills.
+# Default to direct background processes so containers and non-systemd hosts work cleanly.
+if [ "${RL_RECORD_FORENSICS:-1}" = 1 ]; then
     mkdir -p "$RUN/forensics"
-    systemd-run --user --unit="forensics-$(basename "$RUN")" --collect \
-        --working-directory="$TRL_TT" -p Restart=no \
-        /usr/bin/python3 "$HERE/record_failure.py" --run "$RUN" --pid "$$"
+    if has_systemd_user; then
+        systemd-run --user --unit="forensics-$(basename "$RUN")" --collect \
+            --working-directory="$TRL_TT" -p Restart=no \
+            "$TRL_VENV/bin/python" "$HERE/record_failure.py" --run "$RUN" --pid "$$"
+    else
+        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/record_failure.py" --run "$RUN" --pid "$$" \
+            >>"$RUN/forensics/recorder.log" 2>&1 </dev/null &)
+    fi
 fi
 
 start_ckpt_timers
 
 if [ "${RL_OBSERVE_REWARDS:-1}" = 1 ]; then
-    # A separate W&B run avoids concurrent writers to the trainer's history.
-    # Startup can precede the trainer's URL; systemd retries until it is logged.
-    systemd-run --user --unit="observe-$(basename "$RUN")" --collect \
-        --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
-        -p StartLimitIntervalSec=0 -p Nice=15 \
-        "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
-        --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
-        --watch --upload
+    mkdir -p "$RUN/observer"
+    if has_systemd_user; then
+        # Startup can precede the trainer's URL; systemd retries until it is logged.
+        systemd-run --user --unit="observe-$(basename "$RUN")" --collect \
+            --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
+            -p StartLimitIntervalSec=0 -p Nice=15 \
+            "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
+            --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
+            --watch --upload
+    else
+        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/../../evolve/observe_rewards.py" \
+            --root "$TRL_BASE" --run "$(basename "$RUN")" --out "$RUN/observer" \
+            --watch --upload >>"$RUN/observer/observe.log" 2>&1 </dev/null &)
+    fi
     echo "[launch] reward observer: $RUN/observer/observe.log"
 fi
 
 if [ "${RL_TRACE_ROLLOUTS:-1}" = 1 ]; then
-    # Rollout traces: one span per command, so the gaps between them show the
-    # time the agent spent waiting for a generator. Its own W&B run, for the
-    # same reason the reward observer uses one. It exits on its own once the
-    # run stops writing records.
-    systemd-run --user --unit="trace-$(basename "$RUN")" --collect \
-        --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
-        -p StartLimitIntervalSec=0 -p Nice=15 \
-        "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
-        --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}"
-    echo "[launch] rollout traces: systemctl --user status trace-$(basename "$RUN")"
+    if has_systemd_user; then
+        systemd-run --user --unit="trace-$(basename "$RUN")" --collect \
+            --working-directory="$TRL_TT" -p Restart=on-failure -p RestartSec=30 \
+            -p StartLimitIntervalSec=0 -p Nice=15 \
+            "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
+            --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}"
+        echo "[launch] rollout traces: systemctl --user status trace-$(basename "$RUN")"
+    else
+        (cd "$TRL_TT" && nohup "$TRL_VENV/bin/python" "$HERE/../rollout_wandb_trace.py" \
+            --run-dir "$RUN" --watch --limit "${RL_TRACE_LIMIT:-4}" \
+            >>"$RUN/trace_rollouts.log" 2>&1 </dev/null &)
+        echo "[launch] rollout traces: $RUN/trace_rollouts.log"
+    fi
 fi
 
 # W&B writes wandb/ under the CWD, so run from the run directory. The trainer's

@@ -359,7 +359,7 @@ async def _probe_once(
     # provisioned at, so an oracle pass here is a pass where training will run
     # it. A key left None falls to the harness default (TT_DAYTONA_*), which is
     # what a row declaring nothing gets in training too -- provided this process
-    # carries the trainer's env, which evolve_ondella resolves and logs.
+    # carries the trainer's env, which reproduce_loop resolves and logs.
     box = {
         **{"cpu": None, "mem_gb": None, "disk_gb": md.get("daytona_disk_gb")},
         **{k: v for k, v in (resources or {}).items() if v is not None},

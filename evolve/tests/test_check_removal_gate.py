@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 """A rewrite that keeps the instruction but drops tests or checks
-(check_removal_gate.py, wired into evolve_ondella.handle)."""
+(check_removal_gate.py, wired into reproduce_loop.handle)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_removal_gate as gate
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 
 FULL = """

@@ -354,7 +354,7 @@ def test_tree_manifest_sees_every_kind_of_change(tmp_path):
 
 def test_fold_bakes_only_with_the_flag(tmp_path, monkeypatch):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    import evolve_ondella as od
+    import reproduce_loop as od
 
     pkg = _copy("apt_curl_source_env", tmp_path)
     monkeypatch.setattr(

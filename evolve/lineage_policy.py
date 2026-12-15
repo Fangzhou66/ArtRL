@@ -6,7 +6,7 @@
 
 """Per-task decisions read off a task's attempt index.
 
-The index is what ``evolve_ondella._index_attempts`` returns: one line per
+The index is what ``reproduce_loop._index_attempts`` returns: one line per
 attempt with ``run``, ``group``, ``rev``, ``reward`` and ``infra_failed``.
 """
 

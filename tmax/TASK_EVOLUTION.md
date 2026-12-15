@@ -67,7 +67,7 @@ the trainer writes no signals and the loop has nothing to read.
 ## The loop it completes
 
 ```
- trainer                                      loop (evolve/evolve_ondella.py)
+ trainer                                      loop (evolve/reproduce_loop.py)
  -------                                      ---------------------------------
  zero-std group (all-pass / all-fail)
    -> runs/<run>/signals/<task>--g<group>.json  --> pending = signals with no ledger line

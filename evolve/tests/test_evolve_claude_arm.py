@@ -349,7 +349,7 @@ def test_claude_arm_attaches_student_feedback(monkeypatch, tmp_path):
     run/student_feedback.json. The loop is what attaches it to the signal.
     """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    import evolve_ondella as eo
+    import reproduce_loop as eo
 
     monkeypatch.setenv("SWE_RETUNE_AGENT", "claude")
     signal = {

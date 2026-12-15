@@ -18,7 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_tests_leak as ctl
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 
 TEST_OUTPUTS = "def test_answer():\n    assert open('/app/out').read() == '42'\n"

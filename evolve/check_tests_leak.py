@@ -10,7 +10,7 @@ Easier rewrites copied the grading file into the image
 (``COPY files/test_outputs.py /tests/test_outputs.py``, "shipping the promised
 /tests/test_outputs.py"), and 0/12 became 11/12 by reading the test. Neither
 the blind verifier nor the probes caught it. This is the deterministic rule the
-loop's acceptance gate applies (evolve_ondella._guard_rejection), and the same
+loop's acceptance gate applies (reproduce_loop._guard_rejection), and the same
 rule post hoc over rewrite directories.
 
 A rewrite leaks when, compared with the task's original (rev 0) package,

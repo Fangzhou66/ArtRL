@@ -35,7 +35,7 @@ The evolve plug-in is the two calls the torchtitan trainer already makes:
   publishes is picked up at the next draw (``trainer/mix_versions.jsonl``).
 - observe: after a group is graded, ``TMaxRollouter`` writes its evolution
   signal into ``runs/<run>/signals/`` exactly as under torchtitan; the unchanged
-  loop (``evolve_ondella.py``) reads it from there.
+  loop (``reproduce_loop.py``) reads it from there.
 
 The run is one directory under the root (LAYOUT.md): ``launch.json``,
 ``inputs/mix.jsonl``, ``stdout.log``, ``rollouts/``, ``signals/``, and under

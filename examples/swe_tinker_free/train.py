@@ -35,6 +35,7 @@ from examples.swe_tinker_free.model import (
     FREE_CONTEXT,
     FREE_MODEL,
     InklingChat,
+    prices_for_model,
     require_model,
     TinkerEpisodeAdapter,
     TurnTrace,
@@ -50,6 +51,7 @@ class EpisodeResult:
     diff_bytes: int
     traces: list[TurnTrace]
     formatted_trace: list[dict[str, Any]]
+    infra_failed: bool = False
 
 
 @dataclasses.dataclass
@@ -59,19 +61,30 @@ class GroupResult:
     episodes: list[EpisodeResult]
 
     @property
+    def scored_episodes(self) -> list[EpisodeResult]:
+        return [ep for ep in self.episodes if not ep.infra_failed]
+
+    @property
     def rewards(self) -> list[float]:
         return [ep.reward for ep in self.episodes]
 
     @property
+    def infra_failed_flags(self) -> list[bool]:
+        return [ep.infra_failed for ep in self.episodes]
+
+    @property
     def solved(self) -> int:
-        return sum(1 for ep in self.episodes if ep.reward >= 1.0)
+        return sum(1 for ep in self.scored_episodes if ep.reward >= 1.0)
 
     @property
     def kind(self) -> str:
-        k = len(self.episodes)
-        if self.solved == k:
+        scored = self.scored_episodes
+        if len(scored) < 2:
+            return "unscored"
+        solved = self.solved
+        if solved == len(scored):
             return "all_solved"
-        if self.solved == 0:
+        if solved == 0:
             return "all_failed"
         return "mixed"
 
@@ -80,37 +93,62 @@ def training_samples_from_traces(
     groups: list[GroupResult],
     policy_version: int,
 ) -> list[Any]:
-    """Convert multi-turn ``TurnTrace`` trajectories to centered-advantage ``TrainingSample``s."""
+    """Pack prefix-continuous ``TurnTrace`` trajectories into centered-advantage ``TrainingSample``s."""
     from backbone.torchtitan.rl.types import RolloutTurnID, TrainingSample
 
     samples: list[TrainingSample] = []
     for g in groups:
-        rewards = g.rewards
-        if not rewards:
+        scored = g.scored_episodes
+        if len(scored) < 2:
             continue
+        rewards = [ep.reward for ep in scored]
         mean = sum(rewards) / len(rewards)
-        for r_idx, ep in enumerate(g.episodes):
+        if all(r == mean for r in rewards):
+            continue
+        for ep in scored:
             adv = ep.reward - mean
+            current: TrainingSample | None = None
+            prev_tokens: list[int] = []
             for t in ep.traces:
                 n = len(t.completion_tokens)
                 if n == 0:
                     continue
-                samples.append(
-                    TrainingSample(
+                extends_prev = (
+                    current is not None
+                    and len(t.prompt_tokens) >= len(prev_tokens)
+                    and t.prompt_tokens[: len(prev_tokens)] == prev_tokens
+                )
+                if not extends_prev:
+                    current = TrainingSample(
                         rollout_id=RolloutTurnID(
                             group_id=g.group,
-                            rollout_id=r_idx,
+                            rollout_id=ep.rewards_idx,
                             turn_id=t.turn - 1,
                         ),
                         min_policy_version=policy_version,
                         max_policy_version=policy_version,
-                        token_ids=list(t.prompt_tokens) + list(t.completion_tokens),
-                        loss_mask=[False] * len(t.prompt_tokens) + [True] * n,
-                        logprobs=[0.0] * len(t.prompt_tokens)
-                        + list(t.completion_logprobs),
-                        advantage=[0.0] * len(t.prompt_tokens) + [adv] * n,
+                        token_ids=[],
+                        loss_mask=[],
+                        logprobs=[],
+                        advantage=[],
                     )
-                )
+                    samples.append(current)
+                    prefix_len = 0
+                else:
+                    prefix_len = len(prev_tokens)
+                assert current is not None
+                prompt_delta = t.prompt_tokens[prefix_len:]
+                nd = len(prompt_delta)
+                current.token_ids.extend(prompt_delta)
+                current.loss_mask.extend([False] * nd)
+                current.logprobs.extend([0.0] * nd)
+                current.advantage.extend([0.0] * nd)
+
+                current.token_ids.extend(t.completion_tokens)
+                current.loss_mask.extend([True] * n)
+                current.logprobs.extend(float(x) for x in t.completion_logprobs)
+                current.advantage.extend([adv] * n)
+                prev_tokens = list(t.prompt_tokens) + list(t.completion_tokens)
     return samples
 
 
@@ -206,6 +244,15 @@ async def run_episode(
         }
         for t in adapter.traces
     ]
+    if reward >= 1.0 and patch.strip() and len(patch) <= 65536:
+        formatted.append(
+            {
+                "turn": len(formatted) + 1,
+                "raw": "",
+                "output": "solved_patch",
+                "patch": patch,
+            }
+        )
     return EpisodeResult(
         rewards_idx=idx,
         reward=reward,
@@ -214,6 +261,7 @@ async def run_episode(
         diff_bytes=len(patch.encode("utf-8")),
         traces=adapter.traces,
         formatted_trace=formatted,
+        infra_failed=(finish_reason == "error"),
     )
 
 
@@ -358,8 +406,8 @@ async def run_training(args: argparse.Namespace) -> None:
     root_dir = Path(args.base)
     pool = ArtRL.open(
         root_dir,
-        run="swe-inkling",
-        purpose="swe-bench-pro-tinker-free",
+        run=args.run_name,
+        purpose="swe-bench-pro-tinker",
         harder_ratio=1.0,
         easier_ratio=0.0,
         seed=args.seed,
@@ -398,9 +446,16 @@ async def run_training(args: argparse.Namespace) -> None:
     chat = InklingChat(effort=args.effort)
     llm_sem = asyncio.Semaphore(args.llm_concurrency)
     sbx_sem = asyncio.Semaphore(args.sandbox_concurrency)
-    free_prices = gen_mod.Prices(0.0, 0.0, 0.0, 0.0, source="Tinker: " + model)
-    meter = gen_mod.SpendMeter(free_prices, 0.0, pool.run.trainer / "spend.jsonl")
-    adam = tinker.AdamParams(learning_rate=args.lr, beta1=0.9, beta2=0.999, eps=1e-8)
+    prices = prices_for_model(model)
+    budget = args.budget_usd if args.budget_usd > 0 else 1e9
+    meter = gen_mod.SpendMeter(prices, budget, pool.run.trainer / "spend.jsonl")
+    adam = tinker.AdamParams(
+        learning_rate=args.lr,
+        beta1=0.9,
+        beta2=0.999,
+        eps=1e-8,
+        grad_clip_norm=args.grad_clip_norm,
+    )
     kept: list[str] = list((state or {}).get("kept", []))
 
     async def _run_and_log_eval(step_idx: int) -> None:
@@ -428,78 +483,110 @@ async def run_training(args: argparse.Namespace) -> None:
             flush=True,
         )
 
+    mixed_buffer: list[GroupResult] = []
     for step in range(first_step, args.steps):
         if args.eval_every and eval_rows and step % args.eval_every == 0:
             await _run_and_log_eval(step)
 
         t0 = time.monotonic()
-        rows = pool.sample(args.groups, reload=True)
-        groups = await run_groups(
-            rows,
-            first_gid=gid,
-            k=args.k,
-            client=sampling_client,
-            chat=chat,
-            llm_sem=llm_sem,
-            sbx_sem=sbx_sem,
-            max_turns=args.max_turns,
-            time_budget_sec=args.time_budget,
-            max_turn_tokens=args.max_turn_tokens,
-            meter=meter,
-        )
-        gid += len(groups)
-
+        round_groups: list[GroupResult] = []
         signals_emitted = 0
-        for g in groups:
-            sig = pool.report(
-                g.row,
-                rewards=g.rewards,
-                traces=[ep.formatted_trace for ep in g.episodes],
-                group=g.group,
-                agent="miniswe",
+        rounds = 0
+        while True:
+            rounds += 1
+            rows = pool.sample(args.groups, reload=True)
+            groups = await run_groups(
+                rows,
+                first_gid=gid,
+                k=args.k,
+                client=sampling_client,
+                chat=chat,
+                llm_sem=llm_sem,
+                sbx_sem=sbx_sem,
+                max_turns=args.max_turns,
+                time_budget_sec=args.time_budget,
+                max_turn_tokens=args.max_turn_tokens,
+                meter=meter,
             )
-            if sig is not None:
-                signals_emitted += 1
+            gid += len(groups)
+            round_groups.extend(groups)
 
-        train_samples = training_samples_from_traces(groups, step)
-        datums, _, _loss_stats = (
+            for g in groups:
+                sig = pool.report(
+                    g.row,
+                    rewards=g.rewards,
+                    traces=[ep.formatted_trace for ep in g.episodes],
+                    group=g.group,
+                    agent="miniswe",
+                    infra_failed=g.infra_failed_flags,
+                )
+                if sig is not None:
+                    signals_emitted += 1
+                if g.kind == "mixed":
+                    mixed_buffer.append(g)
+            if (
+                len(mixed_buffer) >= args.min_train_groups
+                or rounds >= args.max_rollout_rounds
+            ):
+                break
+
+        train_groups = mixed_buffer[:]
+        mixed_buffer.clear()
+        train_samples = training_samples_from_traces(train_groups, step)
+        datums, denominator, loss_stats = (
             loss_mod.batch_to_data(tinker, train_samples)
             if train_samples
             else ([], 0, {})
         )
+        fb_metrics: dict[str, Any] = {}
         if datums:
-            await gen_mod.wait(training.forward_backward_custom(datums, dppo))
+            train_tokens = int(loss_stats.get("train_tokens_sent", 0))
+            if train_tokens > 0:
+                meter.reserve(train=train_tokens)
+            fb_res = await gen_mod.wait(training.forward_backward_custom(datums, dppo))
+            fb_metrics = dict(getattr(fb_res, "metrics", None) or {})
             await gen_mod.wait(training.optim_step(adam))
             sampling_client = await gen_mod.wait(
                 training.save_weights_and_get_sampling_client()
             )
+        meter.flush()
 
-        finish_counts = Counter(ep.finish_reason for g in groups for ep in g.episodes)
-        total_eps = sum(len(g.episodes) for g in groups)
-        total_solved = sum(g.solved for g in groups)
+        finish_counts = Counter(
+            ep.finish_reason for g in round_groups for ep in g.episodes
+        )
+        total_eps = sum(len(g.episodes) for g in round_groups)
+        total_solved = sum(g.solved for g in round_groups)
         step_rec = {
             "stamp": layout.stamp(),
             "step": step,
             "mix_version": pool.mix_version,
+            "rollout_rounds": rounds,
             "solve_rate": round(total_solved / max(1, total_eps), 4),
-            "mixed": sum(1 for g in groups if g.kind == "mixed"),
-            "all_solved": sum(1 for g in groups if g.kind == "all_solved"),
-            "all_failed": sum(1 for g in groups if g.kind == "all_failed"),
+            "mixed": len(train_groups),
+            "all_solved": sum(1 for g in round_groups if g.kind == "all_solved"),
+            "all_failed": sum(1 for g in round_groups if g.kind == "all_failed"),
+            "unscored": sum(1 for g in round_groups if g.kind == "unscored"),
             "signals_emitted": signals_emitted,
             "samples": len(train_samples),
+            "train_tokens_sent": int(loss_stats.get("train_tokens_sent", 0)),
+            "loss_denominator": denominator,
+            "dppo_metrics": fb_metrics,
+            "spent_usd": round(meter.spent_usd, 4),
             "finish": dict(finish_counts),
             "rewrites_trained": [
                 g.row["task_id"]
-                for g in groups
+                for g in train_groups
                 if int((g.row.get("metadata") or {}).get("rev", 0)) > 0
             ],
             "secs": round(time.monotonic() - t0, 1),
         }
         layout.append_jsonl(pool.run.trainer / "steps.jsonl", step_rec)
         print(
-            f"[{layout.stamp()}] [step {step}] mix=v{pool.mix_version} solve={total_solved}/{total_eps} "
-            f"mixed={step_rec['mixed']} solved={step_rec['all_solved']} failed={step_rec['all_failed']} "
-            f"samples={len(train_samples)} finish={dict(finish_counts)} secs={step_rec['secs']}",
+            f"[{layout.stamp()}] [step {step}] mix=v{pool.mix_version} rounds={rounds} "
+            f"solve={total_solved}/{total_eps} mixed={step_rec['mixed']} "
+            f"solved={step_rec['all_solved']} failed={step_rec['all_failed']} "
+            f"samples={len(train_samples)} train_tok={step_rec['train_tokens_sent']} "
+            f"usd={step_rec['spent_usd']:.4f} finish={dict(finish_counts)} secs={step_rec['secs']}",
             flush=True,
         )
 
@@ -548,25 +635,45 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--effort",
         type=float,
-        default=1.0,
+        default=0.0,
         help="Inkling2 reasoning effort (0.0 to 1.0)",
     )
+    ap.add_argument("--run-name", default="swe-inkling")
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument(
-        "--groups", type=int, default=4, help="Task groups sampled per optimizer step"
+        "--groups", type=int, default=4, help="Task groups sampled per rollout round"
     )
     ap.add_argument("--k", type=int, default=4, help="Rollouts per task group")
+    ap.add_argument(
+        "--min-train-groups",
+        type=int,
+        default=3,
+        help="Accumulate mixed-reward groups across rounds before an optimizer step",
+    )
+    ap.add_argument(
+        "--max-rollout-rounds",
+        type=int,
+        default=4,
+        help="Maximum rollout rounds per optimizer step while accumulating mixed groups",
+    )
     ap.add_argument("--max-turns", type=int, default=80)
     ap.add_argument("--time-budget", type=int, default=480)
     ap.add_argument("--max-turn-tokens", type=int, default=8192)
     ap.add_argument("--llm-concurrency", type=int, default=16)
     ap.add_argument("--sandbox-concurrency", type=int, default=16)
     ap.add_argument("--rank", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--lr", type=float, default=5e-6)
+    ap.add_argument("--grad-clip-norm", type=float, default=1.0)
+    ap.add_argument(
+        "--budget-usd",
+        type=float,
+        default=0.0,
+        help="Optional SpendMeter ceiling in USD (0 = no cap)",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--eval-every", type=int, default=5)
     ap.add_argument("--eval-samples", type=int, default=2)
-    ap.add_argument("--eval-limit", type=int, default=8)
+    ap.add_argument("--eval-limit", type=int, default=16)
     ap.add_argument("--state-ttl", type=int, default=14400)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--dry-run", action="store_true")

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evolve_codex as ec  # noqa: E402
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import feedback_loop  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_history_outcome_only as oo  # noqa: E402
@@ -183,7 +183,7 @@ def test_conflicting_flags_are_refused(tmp_path, monkeypatch):
     eo.check_history_flags()  # alone it is fine
     # At startup: main() checks before it touches the root, the lock or the log.
     _clean(monkeypatch, EVOLVE_EASIER_OUTCOME_FACT="1", EVOLVE_HISTORY_HARDER="1")
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella", "--once"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop", "--once"])
     with pytest.raises(ValueError, match="EVOLVE_EASIER_OUTCOME_FACT"):
         eo.main()
 

@@ -923,7 +923,7 @@ harder — and folds the rewrite back into the live training file.
    the per-turn transcripts. One file per group, written as `.incoming` and
    renamed in, which is what survives a FUSE mount and pooled worker processes.
    `SWE_EVOLUTION_SIGNALS=0` switches it off.
-2. **Retune.** `evolve_ondella.py` picks signals up, and routes: all-fail →
+2. **Retune.** `reproduce_loop.py` picks signals up, and routes: all-fail →
    simplify the instruction only, never the verifier; all-pass → a structural
    change to one operator, one rung above **the version the mix is serving**.
    That version is `evolution/tasks/<task>/r<rev>/`: the signal's `rev` is the
@@ -1038,9 +1038,9 @@ export OPENAI_API_KEY=...  DAYTONA_API_KEY=...
 export SWE_RETUNE_AGENT=codex SWE_EVOLVE_SIMPLIFY=0 SWE_SIMPLIFY_HINT=vague
 
 # one round, then exit
-python evolve_ondella.py --once --workers 16
+python reproduce_loop.py --once --workers 16
 # continuous, which is how the reference run has it
-python evolve_ondella.py --interval 120 --workers 16
+python reproduce_loop.py --interval 120 --workers 16
 ```
 
 The loop takes no paths: it reads `$TRL_BASE/runs/*/signals/`, writes
@@ -1048,8 +1048,8 @@ The loop takes no paths: it reads `$TRL_BASE/runs/*/signals/`, writes
 which handle and publish nothing:
 
 ```bash
-python evolve_ondella.py --once --only <task_id> --dry        # that task's pending signals
-python evolve_ondella.py --signal <run>/<task_id>--g<N>       # one handled signal, again
+python reproduce_loop.py --once --only <task_id> --dry        # that task's pending signals
+python reproduce_loop.py --signal <run>/<task_id>--g<N>       # one handled signal, again
 ```
 
 On the reference cluster the unit is started and restarted by one command,
@@ -1057,7 +1057,7 @@ On the reference cluster the unit is started and restarted by one command,
 from the profile and root through `evolve/evolve_env.sh` and snapshots it to
 `evolution/loop.env`; [`evolve/RUNBOOK.md`](../../evolve/RUNBOOK.md) has
 that. Restart with it, not Ctrl-C: an interrupt gets absorbed mid-round and you
-end up with two instances. Verify with `pgrep -cf evolve_ondella` — it should
+end up with two instances. Verify with `pgrep -cf reproduce_loop` — it should
 print `1`.
 
 ### Reading its log

@@ -41,7 +41,7 @@ def starter(tmp_path):
         path.write_text("#!/usr/bin/env bash\nset -eu\n" + body)
         path.chmod(0o755)
 
-    script(binaries / "sleep", "exit 0\n")
+    script(binaries / "sleep", "python3 -c 'import time; time.sleep(0.2)'\n")
     script(
         binaries / "systemctl",
         """
@@ -66,12 +66,17 @@ while [ "$1" != bash ]; do shift; done
     script(
         runbook / "launch_9b.sh",
         """
+if [ "${FAIL_TRAIN:-0}" = 1 ] && [ "${1:-}" != "--dry-run" ]; then exit 1; fi
 echo "train ${1:-start} TB=$SWE_VAL_SAMPLES K=$SWE_TB2_VAL_K eval=$SWE_NUM_EVAL_GENERATORS" >> "$TEST_TRACE"
 """,
     )
     script(
         checkout / "evolve/restart_evolve.sh",
         """
+if [ "${1:-}" = "--stop" ]; then
+  rm -f "$TEST_STATE/evolve-$TEST_SUFFIX"
+  exit 0
+fi
 echo "evolve $*" >> "$TEST_TRACE"
 touch "$TEST_STATE/evolve-$TEST_SUFFIX"
 """,
@@ -124,7 +129,7 @@ SWE_EVAL_GEN_DP=1
             text=True,
             capture_output=True,
         )
-        return result, trace.read_text()
+        return result, (trace.read_text() if trace.exists() else "")
 
     return run, state, suffix
 
@@ -144,23 +149,46 @@ def test_start_passes_eval_config_to_trainer_and_starts_loop(starter):
     assert result.returncode == 0, result.stderr
     assert "evolve 2 120" in trace
     assert "train start TB=89 K=5 eval=1" in trace
+    assert "systemd-run" not in trace
+    assert "systemctl" not in trace
+    assert (state / f"evolve-{suffix}").exists()
+
+
+def test_optional_systemd_mode_uses_user_units(starter):
+    run, state, suffix = starter
+    result, trace = run(TRL_USE_SYSTEMD="1")
+    assert result.returncode == 0, result.stderr
+    assert "systemd-run" in trace
+    assert "train start TB=89 K=5 eval=1" in trace
     assert (state / f"train-{suffix}").exists()
 
 
-def test_existing_training_is_not_replaced(starter):
-    run, state, suffix = starter
-    (state / f"train-{suffix}").touch()
-    result, trace = run()
-    assert result.returncode == 2
-    assert "already running" in result.stderr
-    assert "systemd-run" not in trace
+def test_existing_training_is_not_replaced(starter, tmp_path):
+    run, _, _ = starter
+    proc = subprocess.Popen(["python3", "-c", "import time; time.sleep(10)"])
+    try:
+        pid_file = tmp_path / "experiment/trainer/train.pid"
+        pid_file.parent.mkdir(parents=True, exist_ok=True)
+        pid_file.write_text(f"{proc.pid}\n")
+        result, trace = run()
+        assert result.returncode == 2
+        assert "already running" in result.stderr
+        assert "systemd-run" not in trace
+        assert "evolve 2 120" not in trace
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
 
 
 def test_failed_training_launch_stops_the_new_loop(starter):
     run, state, suffix = starter
     result, trace = run(FAIL_TRAIN="1")
     assert result.returncode == 1
-    assert f"systemctl --user stop evolve-{suffix}" in trace
+    assert not (state / f"evolve-{suffix}").exists()
+
+    result2, trace2 = run(TRL_USE_SYSTEMD="1", FAIL_TRAIN="1")
+    assert result2.returncode == 1
+    assert f"systemctl --user stop evolve-{suffix}" in trace2
     assert not (state / f"evolve-{suffix}").exists()
 
 
@@ -168,7 +196,11 @@ def test_missing_checkpoint_root_is_refused_before_anything_starts(starter, tmp_
     run, state, suffix = starter
     config = tmp_path / "run.env"
     config.write_text(
-        "".join(line for line in config.read_text().splitlines(True) if not line.startswith("TRL_CKPT_ROOT="))
+        "".join(
+            line
+            for line in config.read_text().splitlines(True)
+            if not line.startswith("TRL_CKPT_ROOT=")
+        )
     )
     (tmp_path / "trace").touch()
     result, trace = run(TRL_CKPT_ROOT="", SWE_CKPT_FOLDER="", RL_RESUME_FROM="")

@@ -33,7 +33,7 @@ requires `DAYTONA_API_KEY` and a rewriter model.
 
 - `art_rl/`: unified torch-free `art-rl` CLI (`cli.py`).
 - [evolve/README.md](evolve/README.md): the rewrite loop (`evolve/run_loop.py`, with legacy alias
-  `evolve/evolve_ondella.py`) and task-package utilities.
+  `evolve/reproduce_loop.py`) and task-package utilities.
 - [tmax/README.md](tmax/README.md): the task environment, recipes, knobs, grading, and metrics.
 - [harness/README.md](harness/README.md): sandboxes, agent loops, and the shared generation
   contract (`harness.generation`).

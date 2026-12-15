@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import feedback_loop  # noqa: E402,F401  (the signal field is carried by feedback_loop.process_one)
 import rewriter_v2new as v2  # noqa: E402
 
