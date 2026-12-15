@@ -66,6 +66,9 @@ dev = [
     "Flake8-pyproject",
     "pyrefly==0.45.1",
 ]
+all = [
+    "art-rl[evolve,math,swe,dev]",
+]
 
 [project.scripts]
 art-rl = "art_rl.cli:main"

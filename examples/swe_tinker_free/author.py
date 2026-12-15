@@ -35,7 +35,7 @@ from evolve.rewrite_pipeline import (
     RewritePipeline,
     RewriteRequest,
 )
-from harness.sandbox.daytona import DaytonaSandbox
+from harness.sandbox.daytona import DaytonaSandbox, resolve_daytona_credentials
 from tmax import layout, rollout_record
 
 from examples.swe_tinker_free.data import sandbox_dockerfile
@@ -691,7 +691,7 @@ def run_author(
     """Run ``RewritePipeline`` with ``SWE_PROMPT_OVERRIDE`` and sandboxed SWE verification."""
     override = prompt_override if prompt_override is not None else SWE_PROMPT_OVERRIDE
     sandbox_enabled = (
-        bool(os.environ.get("DAYTONA_API_KEY"))
+        bool(resolve_daytona_credentials()[0])
         if use_sandbox is None
         else bool(use_sandbox)
     )
