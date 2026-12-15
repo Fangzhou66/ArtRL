@@ -278,18 +278,17 @@ printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
 Install GPU dependencies (`tmax/runbook`) and run Terminal-Bench 2.1 evaluation or training:
 
 ```bash
+# Install GPU dependencies and build the 89-task TB-2.1 eval split
 uv sync --project tmax/runbook
-art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
-bash tmax/runbook/repro_9b.sh \
-  --root /abs/exp/qwen35-9b --venv /abs/venv \
-  --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run
+art-rl prepare-tb2 --out "$HOME/tb2_1_eval.jsonl"
+
+# Dry-run the Qwen3.5-9B paper recipe (drop --dry-run to launch)
+MODEL="/path/to/Qwen3.5-9B" bash tmax/runbook/repro_9b.sh \
+  --root "$HOME/exp/qwen35-9b" --venv "$HOME/venv" \
+  --model "$MODEL" --ckpt-root "$HOME/ckpt" --dry-run
 ```
 
-| Recipe | Guide | Config |
-| --- | --- | --- |
-| Qwen3.5-9B (multi-node) | [`REPRO_9B.md`](tmax/runbook/REPRO_9B.md) | [`qwen35_9b.env`](tmax/runbook/recipes/qwen35_9b.env) |
-| Qwen3.5-35B-A3B &amp; 122B-A10B | [`REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md) | [`qwen35_35b_a3b.env`](tmax/runbook/recipes/qwen35_35b_a3b.env), [`qwen35_122b_a10b.env`](tmax/runbook/recipes/qwen35_122b_a10b.env) |
-| Standalone evolve &amp; seeds | [`EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md) | [`evolve/seeds.json`](evolve/seeds.json) |
+For multi-node **9B**, MoE (**35B-A3B**, **122B-A10B**), and seed guides, see the [documentation hub](docs/README.md) ([`REPRO_9B.md`](tmax/runbook/REPRO_9B.md), [`REPRO_MOE.md`](tmax/runbook/REPRO_MOE.md), [`EVOLVE_QUICKSTART.md`](tmax/EVOLVE_QUICKSTART.md)).
 
 If you reproduce our results or hit any trouble, reach out to [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
 
