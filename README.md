@@ -40,7 +40,7 @@
 
 ---
 
-**Evolve tasks online. Watch your RL climb.** **ArtRL** (**A**daptively **R**ewriting **T**asks Online for Agentic **RL**) keeps agentic RL climbing after fixed task pools saturate: whenever an RL group hits `all pass` or `all fail`, asynchronous coding agents read rollout traces, rewrite the task harder or easier, verify it in a fresh sandbox, and hot-reload it with **zero trainer wait**.
+**Evolve tasks online. Watch your RL climb.** When RL tasks get too easy or stay impossible, fixed training stalls. ArtRL runs coding agents beside your trainer to rewrite those tasks harder or easier, verify them in sandboxes, and hot-reload them without pausing training.
 
 ## Results
 
@@ -51,9 +51,9 @@
   </picture>
 </p>
 
-- **Smaller models punch up a weight class (`pass@5` keeps expanding):** At 9B (`40.2%`), ArtRL overtakes 35B-A3B Fixed-task RL (`39.6%`); at 35B-A3B (`46.1%`), it overtakes 122B Base (`42.9%`). While fixed task pools plateau early, ArtRL keeps widening `pass@5` task coverage (`59.6%` at 9B, `64.0%` at 35B-A3B, `73.0%` at 122B-A10B).
-- **Trace- and memory-guided rewrites recover dead groups with zero wait:** Fixed pools stall when ~47% of rollout groups land at `0/12` or `12/12` (zero advantage). Conditioning rewrites on rollout traces and two-level memory beats masked rewriting by **+7.6 pp** (`40.2%` vs. `32.6%`), while asynchronous rewriting keeps median RL step latency flat (**416.5 s** vs. 419.6 s Fixed, **5.1x** faster than sync rewriting).
-- **Transfers out-of-domain without reward hacking:** Training on terminal tasks transfers zero-shot across unseen benchmarks (`AIME 2025` **93.9%**, `HLE` pass@3 **25.2%**) and four unseen agent harnesses (**+5 to +11** avg@5 over Fixed RL), with **0 / 874** leaked tests and **0.0%** hack rate (`0 / 309`) on Impossible-LiveCodeBench (attempted hacks drop from **10.7%** to **4.2%**).
+- **Smaller models punch up:** On Terminal-Bench 2.1, 9B (`40.2%`) beats 35B Fixed RL (`39.6%`) and surpasses 15K-task Tmax-9B (`26.5%`) using just 1,235 seeds.
+- **Pushes the capability ceiling:** Fixed RL plateaus early; online rewrites keep expanding pass@5 and pass@32 to solve genuinely harder tasks.
+- **Transfers cleanly with zero wait:** Gains hold on new domains (`93.9%` AIME 2025) and unseen harnesses (`+5` to `+11` pts), with `0%` reward hacks on Impossible-LiveCodeBench and no step-time overhead.
 
 ## How It Works
 
@@ -64,9 +64,9 @@
   </picture>
 </p>
 
-- **Trace-guided rewriting:** Diagnoses live policy rollouts to make mastered tasks harder and unreachable tasks solvable via targeted scaffolding.
-- **Two-level memory &amp; decoupled verifier:** Calibrates against revision history and peer outcomes, then checks reference, untouched-workspace, and mock-attempt probes in fresh sandboxes.
-- **Asynchronous zero-wait loop:** `evolve/` runs on CPU beside any trainer and atomically swaps `data/mix/live.jsonl` without pausing rollouts or gradient steps.
+- **Trace-guided rewrites:** Reads failing rollouts to add hints, or passing rollouts to add harder constraints.
+- **Blinded verification:** Uses revision history to tune difficulty, while a separate agent writes tests without seeing the reference solution.
+- **Async background loop:** Runs on CPU beside any trainer and swaps updated tasks in without pausing training.
 
 ## Install
 
@@ -92,7 +92,7 @@ for task in pool.sample(1):  # hot-reloads evolved tasks (or `pool.sync(batch)`)
     pool.report(task, rewards=[1.0, 1.0], traces=["attempt 1...", "attempt 2..."])
 ```
 
-Start the async rewriter in a second terminal (or replay a real `r2 -> r3` transition offline in `&lt; 1 s` with `python -m examples.quickstart_rewrite.demo`):
+Start the async rewriter in a second terminal (or replay a recorded `r2 -> r3` step offline with `python -m examples.quickstart_rewrite.demo`):
 
 ```bash
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
@@ -100,7 +100,7 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 ### 2. Runnable Examples
 
-- **SWE-bench Pro on Tinker ($0 free tier, main example):** Runs online ART-RL on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent`, Daytona sandboxes, and `Inkling-2-Mini:free`. Across 20 matched steps (`Inkling-2-Mini`, 48 train / 16 held-out across 8 repos), ART-RL lifts held-out solve rate from **34.38% to 46.88%** (`+12.50 pp`, peaking at `50.00%`) while Fixed-task RL drops to **31.25%** (`-6.25 pp`, [SWE README](examples/swe_tinker_free/README.md)):
+- **SWE-bench Pro on Tinker ($0 free tier):** Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.4%** to **46.9%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
 
   ```bash
   uv pip install -e ".[swe,evolve]"
@@ -109,7 +109,7 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
   examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4  # or --smoke
   ```
 
-- **&#128230; Sokoban on Tinker ($0 free tier, no sandbox needed):** `Inkling-2-Mini` on Tinker free tier doubles accuracy on hardest 10x10 4-box boards (**39.5%** vs. **20.7%**, [Sokoban README](examples/sokoban_tinker/README.md)):
+- **&#128230; Sokoban on Tinker ($0 free tier, no sandbox):** Doubles accuracy on hardest 10x10 4-box boards, **39.5%** vs. **20.7%** ([Sokoban README](examples/sokoban_tinker/README.md)):
 
   <p align="center">
     <picture>
@@ -120,10 +120,10 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
   ```bash
   uv pip install -e ".[math]" && export TINKER_API_KEY=...
-  bash examples/sokoban_tinker/run.sh --smoke   # or drop --smoke for 60 steps
+  bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
   ```
 
-- **&#129518; Countdown (TorchTitan, 20 min on GPU):** Qwen3-0.6B online curriculum vs. Fixed-task RL, reaching **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
+- **&#129518; Countdown (TorchTitan GPU, 20 min):** Reaches **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
 
   ```bash
   CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
