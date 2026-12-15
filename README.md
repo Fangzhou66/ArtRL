@@ -77,13 +77,18 @@ git clone https://github.com/facebookresearch/ArtRL.git && cd ArtRL
 uv pip install -e ".[dev,evolve]" && art-rl test smoke
 ```
 
-Optional extras: `".[swe,evolve]"` (SWE-bench Pro on Tinker + Daytona), `".[math]"` ($0 Tinker Sokoban &amp; math), `".[tinker]"` (cloud LoRA RL), or `uv sync --project tmax/runbook` (Linux/CUDA 13.0 TorchTitan GPU stack).
+| Target | Packages |
+| --- | --- |
+| SDK, CLI &amp; async rewriter | `uv pip install -e ".[dev,evolve]"` |
+| SWE-bench Pro on Tinker + Daytona | `uv pip install -e ".[swe,evolve]"` |
+| Sokoban &amp; Math on Tinker (`$0` free tier) | `uv pip install -e ".[math]"` |
+| Full TorchTitan GPU stack (Linux / CUDA 13) | `uv sync --project tmax/runbook` |
 
 ## Quick Start
 
-### 1. Plug ART-RL into any RL loop (4 lines)
+### 1. Any RL Loop (4 Lines)
 
-Works with **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF, or your own loop** via 4 runnable lines of Python:
+Works with **TorchTitan, SkyRL, Tinker, veRL, TRL, OpenRLHF**, or any custom trainer loop:
 
 ```python
 from art_rl import ArtRL
@@ -92,30 +97,45 @@ for task in pool.sample(1):  # hot-reloads evolved tasks (or `pool.sync(batch)`)
     pool.report(task, rewards=[1.0, 1.0], traces=["attempt 1...", "attempt 2..."])
 ```
 
-Start the async rewriter in a second terminal (or replay a recorded `r2 -> r3` step offline with `python -m examples.quickstart_rewrite.demo`):
+Run the async rewriter in a second terminal, or replay a recorded transition offline with `python -m examples.quickstart_rewrite.demo`:
 
 ```bash
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
 ```
 
-### 2. Runnable Examples
+### 2. End-to-End Example: SWE-bench Pro ($0 Tinker + Daytona)
 
-#### SWE-bench Pro on Tinker ($0 free tier)
-
-Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
+Trains `Inkling-2-Mini:free` on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` and Daytona sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
 uv pip install -e ".[swe,evolve]"
 export TINKER_API_KEY=... DAYTONA_API_KEY=... DAYTONA_API_URL=...
-python3 -m examples.swe_tinker_free.prepare \
-  roots exp/swe-artrl --train 48 --eval 16
-examples/swe_tinker_free/run.sh \
-  --base exp/swe-artrl --steps 20 --groups 4 --k 4   # add --smoke for 4 steps
+python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
+examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 ```
 
-#### Sokoban on Tinker ($0 free tier, no sandbox)
+Pass `--smoke` to `run.sh` for a 4-step sanity check.
 
-Doubles accuracy on hardest 10x10 4-box boards, **39.5%** vs. **20.7%** ([Sokoban README](examples/sokoban_tinker/README.md)):
+## Examples
+
+| Example | Backend | Result | Guide |
+| --- | --- | --- | --- |
+| **SWE-bench Pro** | Tinker (`$0`) + Daytona | **46.88%** vs. 31.25% Fixed at step 20 | [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) |
+| **Sokoban** | Tinker (`$0`), no sandbox | **39.5%** vs. 20.7% on 10x10 4-box boards | [`examples/sokoban_tinker/`](examples/sokoban_tinker/README.md) |
+| **Countdown** | TorchTitan GPU (20 min) | **16.4%** vs. 7.2% (`2.3x`) on 6 numbers | [`backbone/torchtitan/rl/examples/countdown/`](backbone/torchtitan/rl/examples/countdown/README.md) |
+| **Math (Tinker)** | Tinker (`$0`), no sandbox | Online arithmetic curriculum comparison | [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) |
+| **DAPO-Math** | TorchTitan GPU | GPU math RL loop wired to `ArtRL` | [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) |
+| **Offline Replay** | CPU (`< 1 s`, no keys) | Replays real Terminal-Bench `r2 -> r3` step | [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) |
+
+<details>
+<summary><strong>Sokoban Free-Tier Training Curves (39.5% vs. 20.7% Fixed)</strong></summary>
+
+<br>
+
+```bash
+uv pip install -e ".[math]" && export TINKER_API_KEY=...
+bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
+```
 
 <p align="center">
   <picture>
@@ -124,36 +144,14 @@ Doubles accuracy on hardest 10x10 4-box boards, **39.5%** vs. **20.7%** ([Sokoba
   </picture>
 </p>
 
-```bash
-uv pip install -e ".[math]" && export TINKER_API_KEY=...
-bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
-```
-
-#### Countdown (TorchTitan GPU, 20 min)
-
-Reaches **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
-
-```bash
-CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
-  backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
-```
+</details>
 
 <a id="layout"></a>
 
 <details>
-<summary><strong>More Examples, CLI Reference &amp; Repository Layout</strong></summary>
+<summary><strong>CLI Reference &amp; Project Structure</strong></summary>
 
 <br>
-
-**More Examples**
-
-| Example | Description |
-| --- | --- |
-| [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) | $0 free-tier Tinker math ART-RL vs. Fixed-task RL |
-| [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) | TorchTitan GPU DAPO-Math loop wired to `ArtRL` |
-| [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) | Offline 4-step `sample` / `report` / `evolve` replay without GPUs or API keys |
-
-**CLI Reference &amp; Repository Layout**
 
 | Command | Action |
 | --- | --- |
