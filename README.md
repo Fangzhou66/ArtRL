@@ -109,40 +109,47 @@ Run the async rewriter in a second terminal, or replay a recorded transition off
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
 ```
 
-### 2. End-to-End Example: SWE-bench Pro (Free)
+### 2. Runnable Examples
+
+#### 💻 SWE-bench Pro (Free: Tinker + Local `open-daytona`)
 
 Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and **your own machine** via [`open-daytona`](https://github.com/andylizf/open-daytona) for sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
 uv pip install -e ".[swe,evolve]" && pip install open-daytona
 export TINKER_API_KEY=...
-open-daytona up   # local gVisor sandboxes (or export DAYTONA_API_KEY / DAYTONA_API_URL)
+open-daytona up   # or export DAYTONA_API_KEY / DAYTONA_API_URL
 python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
 examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 ```
 
-Pass `--smoke` to `run.sh` for a 4-step check (or point `DAYTONA_API_URL` + `DAYTONA_API_KEY` at any Daytona server).
-
-## Examples
-
-| Example | Backend | Result | Guide |
-| --- | --- | --- | --- |
-| **SWE-bench Pro** | Tinker (`$0`) + [`open-daytona`](https://github.com/andylizf/open-daytona) | **46.88%** vs. 31.25% Fixed at step 20 | [`examples/swe_tinker_free/`](examples/swe_tinker_free/README.md) |
-| **Sokoban** | Tinker (`$0`), no sandbox | **39.5%** vs. 20.7% on 10x10 4-box boards | [`examples/sokoban_tinker/`](examples/sokoban_tinker/README.md) |
-| **Countdown** | TorchTitan GPU (20 min) | **16.4%** vs. 7.2% (`2.3x`) on 6 numbers | [`backbone/torchtitan/rl/examples/countdown/`](backbone/torchtitan/rl/examples/countdown/README.md) |
-| **Math (Tinker)** | Tinker (`$0`), no sandbox | Online arithmetic curriculum comparison | [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) |
-| **DAPO-Math** | TorchTitan GPU | GPU math RL loop wired to `ArtRL` | [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) |
-| **Offline Replay** | CPU (`< 1 s`, no keys) | Replays real Terminal-Bench `r2 -> r3` step | [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) |
-
 <details>
-<summary><strong>Sokoban Free-Tier Training Curves (39.5% vs. 20.7% Fixed)</strong></summary>
+<summary>20-step training curves (46.88% vs. 31.25% Fixed)</summary>
 
 <br>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/swe_results-dark.svg">
+    <img src="assets/swe_results.svg" alt="SWE-bench Pro 20-step held-out solve rate and training comparison, Fixed-task RL vs ART-RL" width="100%">
+  </picture>
+</p>
+
+</details>
+
+#### 📦 Sokoban (Free: Tinker, No Sandbox)
+
+Trains `Inkling-2-Mini:free` on Tinker without containers, doubling accuracy on hardest 10x10 4-box boards from **20.7%** to **39.5%** ([guide](examples/sokoban_tinker/README.md)):
 
 ```bash
 uv pip install -e ".[math]" && export TINKER_API_KEY=...
 bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 ```
+
+<details>
+<summary>60-step &amp; 100-step learning curves (39.5% vs. 20.7% Fixed)</summary>
+
+<br>
 
 <p align="center">
   <picture>
@@ -153,12 +160,31 @@ bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 
 </details>
 
+#### 🧮 Countdown (TorchTitan GPU, 20 min)
+
+Trains Qwen3-0.6B online with TorchTitan, reaching **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([guide](backbone/torchtitan/rl/examples/countdown/README.md)):
+
+```bash
+CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
+  backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
+```
+
 <a id="layout"></a>
 
 <details>
-<summary><strong>CLI Reference &amp; Project Structure</strong></summary>
+<summary><strong>More Examples, CLI Reference &amp; Project Structure</strong></summary>
 
 <br>
+
+**More Examples**
+
+| Example | Backend | Summary | Guide |
+| --- | --- | --- | --- |
+| **Math (Tinker)** | Tinker (`$0`), no sandbox | Online arithmetic curriculum comparison | [`examples/math_tinker_free/`](examples/math_tinker_free/README.md) |
+| **DAPO-Math** | TorchTitan GPU | GPU math RL loop wired to `ArtRL` | [`backbone/torchtitan/rl/examples/dapo_math/`](backbone/torchtitan/rl/examples/dapo_math/README.md) |
+| **Offline Replay** | CPU (`< 1 s`, no keys) | Replays real Terminal-Bench `r2 -> r3` step | [`examples/quickstart_rewrite/`](examples/quickstart_rewrite/README.md) |
+
+**CLI Reference**
 
 | Command | Action |
 | --- | --- |
@@ -169,6 +195,8 @@ bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 | `art-rl prepare-tb2 [args...]` | Build the 89-task Terminal-Bench 2.1 evaluation JSONL |
 | `art-rl eval [args...]` | Run Terminal-Bench 2.1 evaluation (`tmax/runbook/eval.sh`) |
 | `art-rl train [args...]` | Launch full TorchTitan RL training (`backbone.torchtitan.rl.train`) |
+
+**Repository Layout**
 
 | Path | Description |
 | --- | --- |
