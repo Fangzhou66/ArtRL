@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 152 44" width="152" height="44" role="img" aria-label="open-daytona (Local Runner)">
   <rect x="0.75" y="0.75" width="150.5" height="42.5" rx="9" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
-  <g transform="translate(12, 10)">  <rect x="2" y="3" width="20" height="18" rx="4" fill="none" stroke="#F0F6FC" stroke-width="1.7"/>  <polyline points="7,9 11,12 7,15" fill="none" stroke="#F97316" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>  <line x1="13" y1="15" x2="17" y2="15" stroke="#F97316" stroke-width="2" stroke-linecap="round"/></g>
+  <g transform="translate(12, 10) scale(0.1875)">  <path d="M11 30 V88 a18 18 0 0 0 18 18 H99 a18 18 0 0 0 18 -18 V30" fill="none" stroke="#F0F6FC" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>  <path d="M27 62 Q64 42 101 62 V84 a8 8 0 0 1 -8 8 H35 a8 8 0 0 1 -8 -8 Z" fill="#2DD4BF"/>  <path d="M50 62 l12 11 l-12 11" fill="none" stroke="#0D1117" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g>
   <g font-family="'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
     <text x="43" y="20.5" font-size="13" font-weight="700" fill="#F0F6FC">open-daytona</text>
     <text x="43" y="34.5" font-size="10" font-weight="500" fill="#9198A1">Local Runner</text>
