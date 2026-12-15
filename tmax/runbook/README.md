@@ -5,7 +5,7 @@ evolution loop on a provisioned Linux GPU host (detached process groups by defau
 The example reserves six GPUs: two for training, three for rollouts, and one
 for evaluation. It starts two evolution workers.
 
-To reproduce the 9B ART-RL paper run end to end with your own keys,
+To reproduce the 9B ArtRL paper run end to end with your own keys,
 see [REPRO_9B.md](REPRO_9B.md) (`repro_9b.sh --dry-run`). The
 35B-A3B and 122B-A10B MoE recipes are documented in [REPRO_MOE.md](REPRO_MOE.md).
 

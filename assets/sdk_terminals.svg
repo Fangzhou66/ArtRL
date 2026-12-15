@@ -35,14 +35,14 @@
     <rect x="535" y="26" width="22" height="16" rx="4" fill="#EA580C"/>
     <path d="M540 31 L544.5 34 L540 37" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     <line x1="546.5" y1="37" x2="552.5" y2="37" stroke="#FED7AA" stroke-width="1.6" stroke-linecap="round"/>
-    <text x="565" y="38" font-size="11.5" font-weight="700" fill="#F4F4F5">Terminal 2 · Async Evolve</text>
+    <text x="565" y="38" font-size="11.5" font-weight="700" fill="#F4F4F5">Terminal 2 · Improver (Async)</text>
     <text x="928" y="38" text-anchor="end" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#FDBA74">CPU background</text>
     <text x="538" y="66" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">$ art-rl evolve --root ./exp</text>
-    <text x="538" y="88" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#A1A1AA">[watch]  task_07 saturated (4/4 pass)</text>
-    <text x="538" y="106" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#FDBA74">[author] rewrote r0 &#8594; r1 (+ harder edge)</text>
-    <text x="538" y="124" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#93C5FD">[verify] blind tests OK (probe: 2/4 mixed)</text>
+    <text x="538" y="88" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#A1A1AA">[watch]    task_07 saturated (4/4 pass)</text>
+    <text x="538" y="106" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#FDBA74">[improver] rewrote r0 &#8594; r1 (+ harder edge)</text>
+    <text x="538" y="124" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#93C5FD">[verify]   blind tests OK (probe: 2/4 mixed)</text>
     <rect x="536" y="135" width="392" height="24" rx="5" fill="rgba(52, 211, 153, 0.14)"/>
-    <text x="545" y="151" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#6EE7B7">[swap]   published mix/live.jsonl (0s trainer wait)</text>
+    <text x="545" y="151" font-family="'Google Sans Code', 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#6EE7B7">[swap]     published mix/live.jsonl (0s trainer wait)</text>
     <rect x="20" y="177" width="920" height="31" rx="8" fill="#FFFFFF" stroke="#FDBA74" stroke-width="1"/>
     <text x="36" y="196.5" font-size="11.5" font-weight="700" fill="#C2410C">Effect:</text>
     <text x="80" y="196.5" font-size="11.5" font-weight="500" fill="#1F2933">Turns 0/k and k/k stalls back into gradient signal without slowing RL steps  &#8226;  <tspan font-weight="700" fill="#C2410C">+9.2 pp</tspan> on TB-2.1 (9B), <tspan font-weight="700" fill="#C2410C">+12.5 pp</tspan> on SWE-bench Pro</text>

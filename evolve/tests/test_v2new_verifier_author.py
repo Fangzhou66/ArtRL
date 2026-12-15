@@ -20,7 +20,10 @@ def test_same_author_role_drops_the_blind_paragraph(spec):
     out = rv._same_author_role(text)
     assert "A blind\n  session writes the real one" not in out
     assert "A separate session that never sees your solution" not in out
-    assert "is the real grader and you write it" in out or "is the grader that ships" in out
+    assert (
+        "is the real grader and you write it" in out
+        or "is the grader that ships" in out
+    )
     assert "run/checked-behaviours.json" in out
 
 
@@ -43,10 +46,12 @@ def test_install_rewrites_author_role_only(tmp_path, monkeypatch):
     monkeypatch.setenv("SWE_VERIFIER_AUTHOR", "same")
     rv._install(tmp_path, rv.OPUS_SHORT_SPEC)
     assert "is the real grader and you write it" in (tmp_path / "AGENTS.md").read_text()
-    v = tmp_path / "v"; v.mkdir()
+    v = tmp_path / "v"
+    v.mkdir()
     rv._install(v, rv.VERIFIER_SPEC)
     assert (v / "AGENTS.md").read_text() == rv.VERIFIER_SPEC.read_text()
     monkeypatch.setenv("SWE_VERIFIER_AUTHOR", "blind")
-    b = tmp_path / "b"; b.mkdir()
+    b = tmp_path / "b"
+    b.mkdir()
     rv._install(b, rv.OPUS_SHORT_SPEC)
     assert (b / "AGENTS.md").read_text() == rv.OPUS_SHORT_SPEC.read_text()

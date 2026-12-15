@@ -87,7 +87,12 @@ def _list_groups(run: layout.Run) -> dict[Path, list[int]]:
     out: dict[Path, list[int]] = {}
     if not run.rollouts.is_dir():
         return out
-    for task_dir in run.rollouts.iterdir():
+    try:
+        task_names = os.listdir(run.rollouts)
+    except OSError:
+        return out
+    for task_name in task_names:
+        task_dir = run.rollouts / task_name
         try:
             names = os.listdir(task_dir)
         except OSError:
@@ -113,8 +118,9 @@ def _live_groups(run: layout.Run) -> dict[Path, list[int]]:
         return hit[1]
 
 
-def _latest_groups(run: layout.Run, upto: int | None = None,
-                   fixed: bool = False) -> list[tuple[int, Path]]:
+def _latest_groups(
+    run: layout.Run, upto: int | None = None, fixed: bool = False
+) -> list[tuple[int, Path]]:
     """(group, task directory) for each task's newest training group (at or
     before group ``upto`` when given), newest first. ``fixed``: the run is
     finished, so its listing comes from _group_index; else from _live_groups."""
@@ -200,7 +206,11 @@ def _instruction(root: layout.Root, task: str, rev) -> str:
     path = root.evolution.task(task).rev(int(rev or 0)) / "instruction.md"
     if not path.is_file() and not rev:
         sources = root.data / "sources"
-        found = sorted(sources.glob(f"*/tasks/{task}/instruction.md")) if sources.is_dir() else []
+        found = (
+            sorted(sources.glob(f"*/tasks/{task}/instruction.md"))
+            if sources.is_dir()
+            else []
+        )
         path = found[0] if found else path
     text = path.read_text(errors="replace") if path.is_file() else ""
     if len(text) > INSTRUCTION_CHARS:
@@ -215,7 +225,9 @@ def stage(root: layout.Root, task_id: str, traces: Path, signal: dict) -> int:
     try:
         if peer_run := os.environ.get("EVOLVE_PEER_RUN", "").strip():
             # <root>/runs/<name>: the peers' instructions come from that run's root.
-            run, root = layout.Run(Path(peer_run)), layout.Root(Path(peer_run).parent.parent)
+            run, root = layout.Run(Path(peer_run)), layout.Root(
+                Path(peer_run).parent.parent
+            )
             cap = os.environ.get("EVOLVE_PEER_MAX_GROUP", "").strip()
             peers = select(run, int(cap) if cap else int(signal["group"]), fixed=True)
         else:
@@ -226,16 +238,21 @@ def stage(root: layout.Root, task_id: str, traces: Path, signal: dict) -> int:
         for i, peer in enumerate(peers[:PEER_COUNT], 1):
             d = out / f"peer-{i}"
             d.mkdir(parents=True, exist_ok=True)
-            (d / "instruction.md").write_text(_instruction(root, peer["task"], peer["rev"]))
+            (d / "instruction.md").write_text(
+                _instruction(root, peer["task"], peer["rev"])
+            )
             (d / "solved.md").write_text(commands(Path(peer["solved_record"])))
             (d / "failed.md").write_text(commands(Path(peer["failed_record"])))
-            index.append({k: peer[k] for k in ("task", "rev", "run", "group", "solved", "total")}
-                         | {"dir": f"traces/peers/peer-{i}"})
+            index.append(
+                {k: peer[k] for k in ("task", "rev", "run", "group", "solved", "total")}
+                | {"dir": f"traces/peers/peer-{i}"}
+            )
         out.mkdir(parents=True, exist_ok=True)
-        layout.write_json_atomic(out / "index.json", {"root": str(root.path), "peers": index})
+        layout.write_json_atomic(
+            out / "index.json", {"root": str(root.path), "peers": index}
+        )
         return len(index)
     except Exception:  # noqa: BLE001 -- the reference must never stop a rewrite
         log.warning("%s peer context not staged", task_id, exc_info=True)
         shutil.rmtree(traces / "peers", ignore_errors=True)
         return 0
-

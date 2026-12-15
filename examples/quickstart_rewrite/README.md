@@ -5,7 +5,7 @@ This walkthrough shows the mechanics of `ArtRL` in under a second with no GPU, s
 In live training, two independent processes communicate through files under one experiment root:
 
 1. **Your RL trainer** draws tasks from `pool.sample(...)` (or refreshes an external DataLoader batch via `pool.sync(...)`) and reports each group's rewards and traces via `pool.report(...)`. Groups with all-pass or all-fail scored rollouts emit a signal file (`runs/<run>/signals/*.json`); mixed groups carry gradient and emit nothing.
-2. **The async rewriter** (`art-rl evolve --root <dir>` or `art-rl evolve --config my.yaml`) watches `signals/`, reads the student traces, runs a coding agent (`codex` or `claude` CLI), optionally validates candidates via `--verifier-cmd` (or a Python `verifier` callback on `RewritePipeline`), and atomically writes the rewritten revision into `data/mix/live.jsonl`. The trainer picks it up automatically on the next `pool.sample(...)` / `pool.sync(...)` with zero trainer pause.
+2. **The async Improver** (`art-rl evolve --root <dir>` or `art-rl evolve --config my.yaml`) watches `signals/`, reads the student traces, runs a coding agent (`codex` or `claude` CLI), optionally validates candidates via `--verifier-cmd` (or a Python `verifier` callback on `RewritePipeline`), and atomically writes the rewritten revision into `data/mix/live.jsonl`. The trainer picks it up automatically on the next `pool.sample(...)` / `pool.sync(...)` with zero trainer pause.
 
 ## Recorded Example (`ipv4-checksum`, `r2 -> r3`)
 
@@ -21,7 +21,7 @@ python -m examples.quickstart_rewrite.demo
 
 Pass `--root /tmp/exp-quickstart` to inspect the generated files (`data/mix/live.jsonl`, `runs/<run>/signals/`, `runs/<run>/rollouts/`, `evolution/ledger.jsonl`), or `--keep` when using the default temporary directory.
 
-To run the live coding-agent rewriter instead of this recorded replay on your own tasks:
+To run the live coding-agent Improver instead of this recorded replay on your own tasks:
 
 ```bash
 art-rl evolve --root ./exp-quickstart   # runs claude/codex CLI rewrite pipeline against the root

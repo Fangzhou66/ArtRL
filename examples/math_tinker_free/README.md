@@ -1,6 +1,6 @@
 # Math on Tinker's free tier
 
-ART-RL on math word problems, runnable for $0 with only a `TINKER_API_KEY`. The policy is
+ArtRL on math word problems, runnable for $0 with only a `TINKER_API_KEY`. The policy is
 Inkling 2 Mini, trained with LoRA on Tinker's free tier
 (`thinkingmachines/Inkling-2-Mini:peft:65536:free`: free training and sampling, 64K context,
 subject to rate limits; a prepaid Tinker account needs a positive balance to use it). Every
@@ -13,15 +13,15 @@ The example runs the same loop as the terminal-agent setup, on a task that needs
   with the TorchTitan recipe's DPPO loss (`backbone/tinker/loss.py`) on advantage
   `reward - group mean`. A group whose attempts all passed or all failed has zero advantage;
   the trainer writes a signal for it and trains on the other groups.
-- **Task author** (`author.py`): a separate process. It turns each signal into a rewrite
+- **Improver** (`author.py`): a separate process. It turns each signal into a rewrite
   (harder after all-solved, easier after all-failed), checks the rewrite with blind solves,
   and publishes a new mix version that the trainer reads at its next step. The trainer never
   waits on it.
-- **Fixed-task RL** is the same trainer with no author running, on a mix that never changes.
+- **Fixed-task RL** is the same trainer with no Improver running, on a mix that never changes.
 
 Both processes talk only through files under one experiment root, in the repository's own
 layout ([`tmax/LAYOUT.md`](../../tmax/LAYOUT.md), through `tmax.layout`): the trainer writes
-`runs/<run>/signals/` and `runs/<run>/rollouts/`, the author writes `evolution/` and publishes
+`runs/<run>/signals/` and `runs/<run>/rollouts/`, the Improver writes `evolution/` and publishes
 with `layout.write_mix`, and the trainer re-reads `data/mix/live.jsonl` whenever its version
 moves.
 
@@ -38,7 +38,7 @@ Run every command below from the repository root (`python -m examples.math_tinke
 
 ## Commands
 
-Run ART-RL in one line (auto-prepares the experiment root on first launch, runs the trainer and asynchronous task author together, and stops the author when training finishes):
+Run ArtRL in one line (auto-prepares the experiment root on first launch, runs the trainer and asynchronous Improver together, and stops the Improver when training finishes):
 
 ```bash
 export TINKER_API_KEY=...
@@ -54,7 +54,7 @@ python -m pytest examples/math_tinker_free                       # grader, signa
 bash examples/math_tinker_free/run.sh --dry-run                  # prepare root if missing, then dry-run trainer and author
 ```
 
-To reproduce the side-by-side ART-RL vs. Fixed-task RL comparison from `pool.json`, `run_comparison.sh` starts both trainers and the author loop on the ART-RL root, restarts any process that crashes (the trainers with `--resume`), and stops the author once ART-RL's training is done:
+To reproduce the side-by-side ArtRL vs. Fixed-task RL comparison from `pool.json`, `run_comparison.sh` starts both trainers and the Improver loop on the ArtRL root, restarts any process that crashes (the trainers with `--resume`), and stops the Improver once ArtRL's training is done:
 
 ```bash
 python -m examples.math_tinker_free.prepare roots exp/math-artrl exp/math-fixed

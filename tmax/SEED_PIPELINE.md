@@ -174,7 +174,7 @@ python evolve/preprocessing.py build --config evolve/seeds.json --out ./data/pre
 The last line gives the output directory as a JSON string. Keep `mix.jsonl`
 and `sources/` together. Pass the directory to `repro_9b.sh --prepared-dir`
 or point `SWE_PROMPT_DATA` at `<prepared-dir>/mix.jsonl` for a standalone trainer.
-See [`README_TERMINALWORLD.md`](README_TERMINALWORLD.md) section 2.
+See [`STANDALONE_9B.md`](STANDALONE_9B.md) section 2.
 
 Each row declares its own `daytona_cpu` / `daytona_mem_gb` / `daytona_disk_gb`,
 which take precedence over the fleet defaults, and ships a Dockerfile rather than

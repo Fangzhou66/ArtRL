@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import task_package
 import task_size
 import terminus_validation as tv
-from recorded_solution import ACTION_PATH, parse_actions
 from harness.agents.spec import AgentRun
+from recorded_solution import ACTION_PATH, parse_actions
 
 
 def recording():
@@ -93,7 +93,9 @@ def test_evolution_roundtrip_and_size(tmp_path):
 def test_shell_solution_keeps_precedence(tmp_path):
     src = package(tmp_path)
     (src / "solution/solve.sh").write_text("echo answer > /answer\n")
-    assert task_package.file_map(task_package.load(src))["solve_sh"] == "solution/solve.sh"
+    assert (
+        task_package.file_map(task_package.load(src))["solve_sh"] == "solution/solve.sh"
+    )
     assert task_size.size_of_package(src, "tests/test.sh")["solution_lines"] == 1
 
 
@@ -194,4 +196,3 @@ def test_invalid_recordings_fail_before_execution(field, value):
 def test_missing_confirmation_is_not_synthesized():
     with pytest.raises(ValueError, match="two completion markers"):
         parse_actions(json.dumps(recording()[:-1]))
-

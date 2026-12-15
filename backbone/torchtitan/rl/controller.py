@@ -104,10 +104,14 @@ from dataclasses import dataclass, field, replace
 # and in train.py; see the note there.
 import torch  # noqa: F401
 import torchstore as ts
+from harness.sandbox.daytona_key import CacheBustReloader, KeyReloader
 from monarch.actor import ProcMesh, this_host
 from monarch.spmd import setup_torch_elastic_env_async
 
 from torchtitan.config import CompileConfig, Configurable
+from torchtitan.observability import structured_logger as sl
+from torchtitan.protocols.model_spec import ModelSpec
+
 from backbone.torchtitan.rl import legacy_pickle
 from backbone.torchtitan.rl.actors.generator import SamplingConfig, VLLMGenerator
 from backbone.torchtitan.rl.actors.rollout_worker import RolloutWorker
@@ -119,10 +123,6 @@ from backbone.torchtitan.rl.actors.worker_pool import (
     WorkerSlot,
 )
 from backbone.torchtitan.rl.components.batcher import Batcher
-from harness.sandbox.daytona_key import (
-    CacheBustReloader,
-    KeyReloader,
-)
 from backbone.torchtitan.rl.components.training_sample_builder import (
     TrainingSampleBuilder,
 )
@@ -143,13 +143,6 @@ from backbone.torchtitan.rl.eval_trace_recorder import (
     ValidationTraceRecorder,
 )
 from backbone.torchtitan.rl.losses import GRPOLoss
-from backbone.torchtitan.rl.validation_stream import (
-    StreamItem,
-    StreamOutput,
-    StreamQueue,
-    ValidationStreamConfig,
-    is_capacity_failure,
-)
 from backbone.torchtitan.rl.observability import metrics as m
 from backbone.torchtitan.rl.renderer import RendererConfig
 from backbone.torchtitan.rl.resume_journal import ResumeJournal
@@ -157,11 +150,10 @@ from backbone.torchtitan.rl.rollout import RolloutGroup
 from backbone.torchtitan.rl.rollout.rollouter import Rollouter, RolloutSource
 from backbone.torchtitan.rl.rollout.types import GenerateFn, is_scored
 from backbone.torchtitan.rl.rollout_recorder import RolloutSampleRecorder
-from backbone.torchtitan.rl.routing.inter_generator_router import (
-    InterGeneratorRouter,
-)
+from backbone.torchtitan.rl.routing.inter_generator_router import InterGeneratorRouter
 from backbone.torchtitan.rl.routing.types import RoutingContext
 from backbone.torchtitan.rl.training_lineage import TrainingLineageRecorder
+from backbone.torchtitan.rl.types import Completion, TrainingBatch, TrainingSampleGroup
 from backbone.torchtitan.rl.validation_resume import (
     checkpoint_weights_source,
     plan_resume_validation,
@@ -170,13 +162,13 @@ from backbone.torchtitan.rl.validation_resume import (
     validation_weights_failed_marker,
     ValidationState,
 )
-from backbone.torchtitan.rl.types import (
-    Completion,
-    TrainingBatch,
-    TrainingSampleGroup,
+from backbone.torchtitan.rl.validation_stream import (
+    is_capacity_failure,
+    StreamItem,
+    StreamOutput,
+    StreamQueue,
+    ValidationStreamConfig,
 )
-from torchtitan.observability import structured_logger as sl
-from torchtitan.protocols.model_spec import ModelSpec
 
 logger = logging.getLogger(__name__)
 
@@ -363,7 +355,9 @@ _EVAL_GUARD_MAX_FAILURES = 3
 # weight pull normally takes under a minute, so 600 s only fires on a hang.
 # A resume-journal write (a step's batch or commit, a spooled group) that takes
 # longer than this turns the journal off for the session (_journal_io).
-_JOURNAL_IO_TIMEOUT_S = float(os.environ.get("SWE_RESUME_JOURNAL_IO_TIMEOUT_SEC", "600"))
+_JOURNAL_IO_TIMEOUT_S = float(
+    os.environ.get("SWE_RESUME_JOURNAL_IO_TIMEOUT_SEC", "600")
+)
 # The small per-step commit sits between push and pull, so it gets less slack.
 _JOURNAL_COMMIT_TIMEOUT_S = float(
     os.environ.get("SWE_RESUME_JOURNAL_COMMIT_TIMEOUT_SEC", "60")
@@ -381,9 +375,7 @@ def _hold_validation_for_unchanged_weights(
     """True when ``skip_until_weights_change`` holds back a scheduled pass: no step
     of this run has had a nonzero gradient. A resumed run may have moved its
     weights before the restart, so it always validates."""
-    return (
-        validation.skip_until_weights_change and not weights_changed and not resumed
-    )
+    return validation.skip_until_weights_change and not weights_changed and not resumed
 
 
 def _will_validate_after_step(
@@ -1093,9 +1085,7 @@ class Controller(Configurable):
             )
         self._replay_training_inputs: deque[tuple[int, object]] = deque()
         if config.resume_journal and not config.trainer.checkpoint_training_data:
-            raise ValueError(
-                "resume_journal requires trainer.checkpoint_training_data"
-            )
+            raise ValueError("resume_journal requires trainer.checkpoint_training_data")
         # Built in setup_async, once the trainer reports its checkpoint folder.
         self._resume_journal: ResumeJournal | None = None
         self._rollout_attempt_id = ""
@@ -1852,9 +1842,7 @@ class Controller(Configurable):
         bust = self._daytona_cache_bust_reloader
         if bust is not None and bust.value[0]:
             token, tasks = bust.value
-            await worker.set_daytona_cache_bust.call(
-                token, list(tasks), step=bust.step
-            )
+            await worker.set_daytona_cache_bust.call(token, list(tasks), step=bust.step)
 
     def _maybe_reload_daytona_key(self, step: int) -> None:
         """Start this step's key-file and cache-bust-file check unless the
@@ -2452,7 +2440,9 @@ class Controller(Configurable):
                         f"({now - capacity_since:.0f}s of "
                         f"{stream.capacity_retry_max_sec:.0f}s waited)"
                     )
-                    capacity_backoff = min(capacity_backoff * 2, _CAPACITY_BACKOFF_MAX_SEC)
+                    capacity_backoff = min(
+                        capacity_backoff * 2, _CAPACITY_BACKOFF_MAX_SEC
+                    )
                     continue
                 if isinstance(result, BaseException):
                     logger.error(
@@ -2683,10 +2673,10 @@ class Controller(Configurable):
                     plan.run_start_step
                     and self.eval_generator_router is not None
                     and await self._guard_eval_generators(
-                    # TorchStore still holds the start-step push from setup.
-                    lambda: self.eval_generator_router.pull_model_state_dict(
-                        policy_version=self.start_step
-                    ),
+                        # TorchStore still holds the start-step push from setup.
+                        lambda: self.eval_generator_router.pull_model_state_dict(
+                            policy_version=self.start_step
+                        ),
                         what=f"eval generator weight pull at version {self.start_step}",
                     )
                 ):
@@ -3164,7 +3154,9 @@ class Controller(Configurable):
                 outcome = "failed; a restart abandons this pass"
                 break
             if time.monotonic() - begin > timeout:
-                outcome = f"not complete after {timeout:.0f}s; a restart abandons this pass"
+                outcome = (
+                    f"not complete after {timeout:.0f}s; a restart abandons this pass"
+                )
                 break
             await asyncio.sleep(2.0)
         logger.info(
@@ -3322,8 +3314,12 @@ class Controller(Configurable):
             # Replay is not bit-exact (a nondeterministic backward), so put the
             # recomputed loss and grad norm beside the ones the step first had.
             replayed = {
-                "loss/mean": combine_microbatch_metrics(microbatch_metrics)["loss/mean"],
-                "train/grad_norm/mean": optim_result.metrics.get("train/grad_norm/mean"),
+                "loss/mean": combine_microbatch_metrics(microbatch_metrics)[
+                    "loss/mean"
+                ],
+                "train/grad_norm/mean": optim_result.metrics.get(
+                    "train/grad_norm/mean"
+                ),
             }
             self._record_training_event(
                 "journal_replay_metrics",
@@ -3382,11 +3378,14 @@ class Controller(Configurable):
         complete step, since replay stops at the first missing one."""
         try:
             await asyncio.wait_for(
-                asyncio.to_thread(fn, **kwargs), timeout=timeout or _JOURNAL_IO_TIMEOUT_S
+                asyncio.to_thread(fn, **kwargs),
+                timeout=timeout or _JOURNAL_IO_TIMEOUT_S,
             )
             return True
         except Exception as error:
-            logger.exception(f"resume journal: {what} failed; journal off for this session")
+            logger.exception(
+                f"resume journal: {what} failed; journal off for this session"
+            )
             self._record_training_event(
                 "journal_disabled", what=what, error=f"{type(error).__name__}: {error}"
             )
@@ -3658,7 +3657,9 @@ class Controller(Configurable):
                             timeout=_JOURNAL_IO_TIMEOUT_S,
                         )
                 except Exception:
-                    logger.exception(f"resume journal: could not spool group {work.group_id}")
+                    logger.exception(
+                        f"resume journal: could not spool group {work.group_id}"
+                    )
                 spool_fields["spool_sec"] = round(time.monotonic() - spool_start, 3)
             rewards = [r.reward for r in group.rollouts if is_scored(r)]
             self._record_training_event(
