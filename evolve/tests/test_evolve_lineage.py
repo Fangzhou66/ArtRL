@@ -10,6 +10,7 @@ renamed revision and a new mix version, and status.json rebuilt from files."""
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
 import os
@@ -1041,6 +1042,84 @@ def test_node_local_tool_copy_is_content_addressed(tmp_path, monkeypatch) -> Non
     second = rw_workspace.prepare_tool_bin(root)
     assert second != first
     assert (second / "codex").read_text() == "codex-v2\n"
+
+
+def test_prepare_tool_bin_reuses_existing_dir_on_enotempty_and_eexist_race(
+    tmp_path, monkeypatch
+) -> None:
+    root = _root(tmp_path, monkeypatch)
+    monkeypatch.setenv("EVOLVE_WORK_ROOT", str(tmp_path / "node-local"))
+    monkeypatch.delenv("EVOLVE_TOOL_BIN", raising=False)
+    root.bin.mkdir()
+    tool = root.bin / "codex"
+    tool.write_text("codex-v1\n")
+    tool.chmod(0o755)
+
+    real_copytree = rw_workspace._copytree
+    work_root = rw_workspace.configured_root(root)
+    assert work_root is not None
+    digest = rw_workspace._tool_digest(root.bin.resolve())
+    raced_target = work_root / "tools" / digest
+
+    def race_once(src: Path, dst: Path) -> None:
+        real_copytree(src, dst)
+        # Simulate another launcher finishing installation after target.is_dir() checked False.
+        raced_target.mkdir(parents=True, exist_ok=True)
+        (raced_target / "codex").write_text("winner\n")
+
+    monkeypatch.setattr(rw_workspace, "_copytree", race_once)
+
+    got = rw_workspace.prepare_tool_bin(root)
+
+    assert got == raced_target
+    assert (got / "codex").read_text() == "winner\n"
+    assert [p.name for p in raced_target.parent.iterdir()] == [digest]
+
+    # Also cover FileExistsError (EEXIST) when target exists as a directory.
+    shutil.rmtree(raced_target)
+
+    def raise_eexist(src: Path, dst: Path) -> None:
+        raise FileExistsError(errno.EEXIST, "File exists")
+
+    def copy_then_eexist_target(src: Path, dst: Path) -> None:
+        real_copytree(src, dst)
+        raced_target.mkdir(parents=True, exist_ok=True)
+        (raced_target / "codex").write_text("winner-eexist\n")
+
+    monkeypatch.setattr(rw_workspace, "_copytree", copy_then_eexist_target)
+    monkeypatch.setattr(rw_workspace.os, "rename", raise_eexist)
+
+    got_eexist = rw_workspace.prepare_tool_bin(root)
+
+    assert got_eexist == raced_target
+    assert (got_eexist / "codex").read_text() == "winner-eexist\n"
+    assert [p.name for p in raced_target.parent.iterdir()] == [digest]
+
+
+def test_prepare_tool_bin_raises_when_target_is_not_a_directory(
+    tmp_path, monkeypatch
+) -> None:
+    root = _root(tmp_path, monkeypatch)
+    monkeypatch.setenv("EVOLVE_WORK_ROOT", str(tmp_path / "node-local"))
+    monkeypatch.delenv("EVOLVE_TOOL_BIN", raising=False)
+    root.bin.mkdir()
+    (root.bin / "codex").write_text("codex-v1\n")
+
+    work_root = rw_workspace.configured_root(root)
+    assert work_root is not None
+    digest = rw_workspace._tool_digest(root.bin.resolve())
+    bad_target = work_root / "tools" / digest
+    real_copytree = rw_workspace._copytree
+
+    def create_file_at_target(src: Path, dst: Path) -> None:
+        real_copytree(src, dst)
+        bad_target.write_text("not-a-directory\n")
+
+    monkeypatch.setattr(rw_workspace, "_copytree", create_file_at_target)
+
+    with pytest.raises(rw_workspace.WorkspaceTransferError):
+        rw_workspace.prepare_tool_bin(root)
+    assert [p.name for p in bad_target.parent.iterdir()] == [digest]
 
 
 def test_rejected_rewrite_keeps_its_package_and_its_hardlinked_traces(

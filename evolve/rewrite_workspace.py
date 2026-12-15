@@ -27,6 +27,7 @@ With the setting unset, callers retain the original in-place behavior.
 
 from __future__ import annotations
 
+import errno
 import glob
 import hashlib
 import json
@@ -218,9 +219,7 @@ class RewriteWorkspace:
                 f"could not publish {self.active.path} to {target}; the local "
                 f"rewrite was preserved and a partial copy may remain: {exc}"
             ) from exc
-        _remove_stale_incoming(
-            target.parent, f".{glob.escape(target.name)}.incoming-*"
-        )
+        _remove_stale_incoming(target.parent, f".{glob.escape(target.name)}.incoming-*")
         if bad:
             quarantine = self._quarantine()
             raise UnpublishableRewrite(
@@ -267,7 +266,9 @@ class RewriteWorkspace:
             quarantine.parent.mkdir(parents=True, exist_ok=True)
             os.replace(self.active.path, quarantine)
         except OSError as exc:
-            log.warning("could not quarantine %s, removing it: %s", self.active.path, exc)
+            log.warning(
+                "could not quarantine %s, removing it: %s", self.active.path, exc
+            )
             shutil.rmtree(self.active.path, ignore_errors=True)
         if self.local_seed_dir is not None:
             shutil.rmtree(self.local_seed_dir, ignore_errors=True)
@@ -285,7 +286,9 @@ class RewriteWorkspace:
             except FileNotFoundError:
                 pass
             except OSError as exc:
-                log.warning("could not remove local rewrite workspace %s: %s", path, exc)
+                log.warning(
+                    "could not remove local rewrite workspace %s: %s", path, exc
+                )
 
 
 def prepare_rewrite(
@@ -662,13 +665,11 @@ def prepare_tool_bin(root: layout.Root) -> Path:
     _copytree(source, incoming)
     try:
         os.rename(incoming, target)
-    except FileExistsError:
-        shutil.rmtree(incoming)
     except OSError as exc:
-        try:
-            shutil.rmtree(incoming)
-        except OSError:
-            pass
+        shutil.rmtree(incoming, ignore_errors=True)
+        # POSIX raises ENOTEMPTY (not EEXIST/FileExistsError) when renaming over a non-empty directory.
+        if exc.errno in (errno.EEXIST, errno.ENOTEMPTY) and target.is_dir():
+            return target
         raise WorkspaceTransferError(
             f"could not install node-local tools at {target}: {exc}"
         ) from exc
