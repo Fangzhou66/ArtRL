@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/artrl-logo-dark.svg">
-    <img src="assets/artrl-logo.svg" alt="ArtRL" width="260">
+    <img src="assets/artrl-logo.svg" alt="ArtRL" width="250">
   </picture>
 </p>
 
-<h1 align="center">ArtRL: <ins>A</ins>daptively <ins>R</ins>ewriting <ins>T</ins>asks Online for Agentic <ins>RL</ins></h1>
+<h3 align="center">Adaptively Rewriting Tasks Online for Agentic RL</h3>
 
 <p align="center">
   <a href="https://yichuan-w.github.io/">Yichuan Wang</a><sup>1,2,*</sup>,
@@ -28,10 +28,6 @@
 </p>
 
 <p align="center">
-  <b>Evolve tasks online. Watch your RL climb.</b>
-</p>
-
-<p align="center">
   <a href="https://artrl.ai/"><b>&#127760; ArtRL.ai</b></a> &nbsp;&middot;&nbsp;
   <a href="https://arxiv.org/pdf/2612.21970"><b>arXiv</b></a> &nbsp;&middot;&nbsp;
   <a href="#results">Results</a> &nbsp;&middot;&nbsp;
@@ -44,7 +40,7 @@
 
 ---
 
-**ArtRL** (**A**daptively **R**ewriting **T**asks Online for Agentic **RL**) keeps agentic RL climbing after fixed task pools saturate: whenever an RL group hits `all pass` or `all fail`, asynchronous coding agents read rollout traces, rewrite the task harder or easier, verify it in a fresh sandbox, and hot-reload it with **zero trainer wait**.
+**Evolve tasks online. Watch your RL climb.** **ArtRL** (**A**daptively **R**ewriting **T**asks Online for Agentic **RL**) keeps agentic RL climbing after fixed task pools saturate: whenever an RL group hits `all pass` or `all fail`, asynchronous coding agents read rollout traces, rewrite the task harder or easier, verify it in a fresh sandbox, and hot-reload it with **zero trainer wait**.
 
 ## Results
 
