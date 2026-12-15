@@ -176,6 +176,10 @@ Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
 
 **Reproduced our numbers or hit a snag?** Independent reproductions keep agentic RL results trustworthy. Please contact [Yichuan Wang](https://yichuan-w.github.io/) and [Zhifei Li](https://zhifei.li/), or [open an issue](https://github.com/facebookresearch/ArtRL/issues).
 
+## Contributing, Acknowledgements &amp; License
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
+
 ## Citation
 
 **[ArtRL: Adaptively Rewriting Tasks Online for Agentic RL](https://arxiv.org/pdf/2612.21970)**
@@ -192,7 +196,3 @@ Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
   url={https://arxiv.org/pdf/2612.21970}
 }
 ```
-
-## Contributing, Acknowledgements &amp; License
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
