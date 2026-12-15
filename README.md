@@ -51,8 +51,10 @@
   </picture>
 </p>
 
+While Fixed RL plateaus once seed tasks saturate, ArtRL keeps climbing across every model scale and transfers out of domain:
+
 - **Smaller models beat larger tiers:** On Terminal-Bench 2.1, 9B (`40.2%`) passes 35B Fixed RL (`39.6%`) and beats 15K-task Tmax-9B (`26.5%`) using just 1,235 seeds.
-- **Raises the ceiling, not just pass@1:** Fixed RL plateaus as tasks saturate; online rewrites keep expanding pass@5 and pass@32 so the agent solves harder tasks.
+- **Raises the ceiling, not just pass@1:** Online rewrites keep expanding pass@5 and pass@32 so the agent solves harder tasks.
 - **Transfers cleanly with zero overhead:** Gains carry to unseen domains (`93.9%` AIME 2025) and harnesses (`+5` to `+11` pts), cut attempted reward hacks in half (`0%` success), and add no step-time overhead.
 
 ## How It Works
@@ -64,9 +66,11 @@
   </picture>
 </p>
 
+While Fixed RL wastes all-pass and all-fail rollouts, ArtRL turns them back into live training signal via three core techniques:
+
 - **Trace-guided rewrites:** Reads failing rollouts to add hints, or passing rollouts to add harder constraints.
-- **Blinded verification:** Uses revision history to tune difficulty, while a separate agent writes tests without seeing the reference solution.
-- **Async background loop:** Runs on CPU beside any trainer and swaps updated tasks in without pausing training.
+- **Blinded verification &amp; memory:** Uses revision history to tune difficulty, while a separate agent writes tests without seeing the reference solution.
+- **Async background loop:** Runs on CPU beside any trainer and swaps updated tasks in with zero training wait.
 
 ## Install
 
