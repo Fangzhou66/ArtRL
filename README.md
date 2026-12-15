@@ -215,7 +215,9 @@ Coding-agent maps: [`CLAUDE.md`](CLAUDE.md), [`llms.txt`](llms.txt).
 
 ## Reproduce Our Paper
 
-1. Configure sandbox credentials (start local [`open-daytona`](https://github.com/andylizf/open-daytona) or export Daytona keys) and `ANTHROPIC_API_KEY` for Claude/Codex rewriting:
+### 1. Credentials
+
+Configure sandbox access (local [`open-daytona`](https://github.com/andylizf/open-daytona) or Daytona keys) and `ANTHROPIC_API_KEY` for Claude/Codex rewriting:
 
 ```bash
 export DAYTONA_API_KEY=dtn_...
@@ -224,13 +226,16 @@ mkdir -p ~/.config/daytona
 printf 'DAYTONA_API_KEY=%s\n' "$DAYTONA_API_KEY" > ~/.config/daytona/env
 ```
 
-2. Install GPU dependencies and run evaluation or training:
+### 2. Evaluate &amp; Train
+
+Install GPU dependencies (`tmax/runbook`) and run Terminal-Bench 2.1 evaluation or training:
 
 ```bash
 uv sync --project tmax/runbook
 art-rl prepare-tb2 --out /abs/tb2_1_eval.jsonl
-bash tmax/runbook/repro_9b.sh --root /abs/exp/qwen35-9b \
-  --venv /abs/venv --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run
+bash tmax/runbook/repro_9b.sh \
+  --root /abs/exp/qwen35-9b --venv /abs/venv \
+  --model /abs/Qwen3.5-9B --ckpt-root /abs/local-ckpt --dry-run
 ```
 
 | Recipe | Guide | Config |
