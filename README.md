@@ -100,35 +100,43 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 ### 2. Runnable Examples
 
-- **SWE-bench Pro on Tinker ($0 free tier):** Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
+#### SWE-bench Pro on Tinker ($0 free tier)
 
-  ```bash
-  uv pip install -e ".[swe,evolve]"
-  export TINKER_API_KEY=... DAYTONA_API_KEY=... DAYTONA_API_URL=...
-  python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
-  examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4  # or --smoke
-  ```
+Real repo issues on [`ScaleAI/SWE-bench_Pro`](https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro) with `mini-swe-agent` + Daytona, lifting `Inkling-2-Mini` from **34.38%** to **46.88%** vs. **31.25%** Fixed at step 20 ([SWE README](examples/swe_tinker_free/README.md)):
 
-- **&#128230; Sokoban on Tinker ($0 free tier, no sandbox):** Doubles accuracy on hardest 10x10 4-box boards, **39.5%** vs. **20.7%** ([Sokoban README](examples/sokoban_tinker/README.md)):
+```bash
+uv pip install -e ".[swe,evolve]"
+export TINKER_API_KEY=... DAYTONA_API_KEY=... DAYTONA_API_URL=...
+python3 -m examples.swe_tinker_free.prepare \
+  roots exp/swe-artrl --train 48 --eval 16
+examples/swe_tinker_free/run.sh \
+  --base exp/swe-artrl --steps 20 --groups 4 --k 4   # add --smoke for 4 steps
+```
 
-  <p align="center">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/sokoban_results-dark.svg">
-      <img src="assets/sokoban_results.svg" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="700">
-    </picture>
-  </p>
+#### Sokoban on Tinker ($0 free tier, no sandbox)
 
-  ```bash
-  uv pip install -e ".[math]" && export TINKER_API_KEY=...
-  bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
-  ```
+Doubles accuracy on hardest 10x10 4-box boards, **39.5%** vs. **20.7%** ([Sokoban README](examples/sokoban_tinker/README.md)):
 
-- **&#129518; Countdown (TorchTitan GPU, 20 min):** Reaches **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/sokoban_results-dark.svg">
+    <img src="assets/sokoban_results.svg" alt="Sokoban held-out solve rate over training steps, Fixed-task RL vs ART-RL" width="100%">
+  </picture>
+</p>
 
-  ```bash
-  CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
-    backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
-  ```
+```bash
+uv pip install -e ".[math]" && export TINKER_API_KEY=...
+bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
+```
+
+#### Countdown (TorchTitan GPU, 20 min)
+
+Reaches **16.4%** vs. **7.2%** (**2.3x**) on unseen 6-number puzzles ([Countdown README](backbone/torchtitan/rl/examples/countdown/README.md)):
+
+```bash
+CD_MODEL=/path/to/Qwen3-0.6B RL_GPUS=0,0 ART_GPUS=1,1 \
+  backbone/torchtitan/rl/examples/countdown/demo.sh "$HOME/experiments/countdown-demo"
+```
 
 <a id="layout"></a>
 
