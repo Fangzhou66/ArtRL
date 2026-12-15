@@ -81,15 +81,10 @@ Requires Python `3.12+` and [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/facebookresearch/ArtRL.git && cd ArtRL
-uv pip install -e ".[dev,evolve]" && art-rl test smoke
+uv pip install -e ".[all]" && art-rl test smoke
 ```
 
-| Target | Packages |
-| --- | --- |
-| SDK, CLI &amp; async rewriter | `uv pip install -e ".[dev,evolve]"` |
-| SWE-bench Pro on Tinker + Daytona | `uv pip install -e ".[swe,evolve]"` |
-| Sokoban &amp; Math on Tinker (`$0` free tier) | `uv pip install -e ".[math]"` |
-| TorchTitan GPU training (Linux) | `uv sync --project tmax/runbook` |
+For Linux GPU cluster training with TorchTitan, sync `uv sync --project tmax/runbook`.
 
 ## Quick Start
 
@@ -124,9 +119,8 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and [Daytona](https://www.daytona.io/) sandboxes (hosted Daytona, or locally on your own machine via our Daytona-compatible [`open-daytona`](https://github.com/andylizf/open-daytona) server), lifting held-out solve rate from **34.38%** to **46.88%** while Fixed drops to **31.25%** (-6.25 pp) at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
-uv pip install -e ".[swe,evolve]" && pip install open-daytona
+pip install open-daytona && open-daytona up   # or export DAYTONA_API_KEY / DAYTONA_API_URL
 export TINKER_API_KEY=...
-open-daytona up   # or export DAYTONA_API_KEY / DAYTONA_API_URL
 python3 -m examples.swe_tinker_free.prepare roots exp/swe-artrl --train 48 --eval 16
 examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 ```
@@ -159,7 +153,7 @@ examples/swe_tinker_free/run.sh --base exp/swe-artrl --steps 20 --groups 4 --k 4
 Trains `Inkling-2-Mini:free` on Tinker without containers, doubling accuracy on hardest 10x10 4-box boards from **20.7%** to **39.5%** ([guide](examples/sokoban_tinker/README.md)):
 
 ```bash
-uv pip install -e ".[math]" && export TINKER_API_KEY=...
+export TINKER_API_KEY=...
 bash examples/sokoban_tinker/run.sh --smoke   # drop --smoke for 60 steps
 ```
 
