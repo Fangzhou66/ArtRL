@@ -112,16 +112,16 @@ art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-r
 
 ### 2. Runnable Examples
 
-#### 💻 SWE-bench Pro (Free: Tinker + Local `open-daytona`)
+#### 💻 SWE-bench Pro (Free: Tinker + Daytona)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/task_swe-dark.svg">
-    <img src="assets/task_swe.svg" alt="SWE-bench Pro task diagram: GitHub issue and codebase solved by an open-daytona sandbox agent and verified by hidden repo tests" width="100%">
+    <img src="assets/task_swe.svg" alt="SWE-bench Pro task diagram: GitHub issue and codebase solved by a Daytona sandbox agent and verified by hidden repo tests" width="100%">
   </picture>
 </p>
 
-Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and **your own machine** via [`open-daytona`](https://github.com/andylizf/open-daytona) for sandboxes, lifting held-out solve rate from **34.38%** to **46.88%** while Fixed drops to **31.25%** (-6.25 pp) at step 20 ([guide](examples/swe_tinker_free/README.md)):
+Uses **Tinker's `$0` free tier** (`Inkling-2-Mini:free`) for RL and [Daytona](https://www.daytona.io/) sandboxes (hosted Daytona, or locally on your own machine via our Daytona-compatible [`open-daytona`](https://github.com/andylizf/open-daytona) server), lifting held-out solve rate from **34.38%** to **46.88%** while Fixed drops to **31.25%** (-6.25 pp) at step 20 ([guide](examples/swe_tinker_free/README.md)):
 
 ```bash
 uv pip install -e ".[swe,evolve]" && pip install open-daytona
@@ -243,7 +243,7 @@ ArtRL integrates with major RL training backbones, rollout engines, and sandbox 
   <a href="https://github.com/pytorch/torchtitan"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/torchtitan-dark.svg"><img src="assets/logos/torchtitan.svg" alt="TorchTitan GPU Backbone" width="152" height="44"></picture></a>&nbsp;
   <a href="https://thinkingmachines.ai/tinker/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/tinker-dark.svg"><img src="assets/logos/tinker.svg" alt="Tinker Cloud LoRA" width="152" height="44"></picture></a>&nbsp;
   <a href="https://github.com/vllm-project/vllm"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/vllm-dark.svg"><img src="assets/logos/vllm.svg" alt="vLLM Fast Rollouts" width="152" height="44"></picture></a>&nbsp;
-  <a href="https://github.com/andylizf/open-daytona"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/open-daytona-dark.svg"><img src="assets/logos/open-daytona.svg" alt="open-daytona Sandboxes" width="152" height="44"></picture></a>&nbsp;
+  <a href="https://www.daytona.io/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/daytona-dark.svg"><img src="assets/logos/daytona.svg" alt="Daytona Sandboxes" width="152" height="44"></picture></a>&nbsp;
   <a href="https://www.harborframework.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/harbor-dark.svg"><img src="assets/logos/harbor.svg" alt="Harbor Task Format" width="152" height="44"></picture></a>
   <br>
   <a href="https://github.com/skyrl-project/SkyRL"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/skyrl-dark.svg"><img src="assets/logos/skyrl.svg" alt="SkyRL 4-Line SDK" width="152" height="44"></picture></a>&nbsp;
@@ -252,14 +252,14 @@ ArtRL integrates with major RL training backbones, rollout engines, and sandbox 
   <a href="https://github.com/OpenRLHF/OpenRLHF"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/openrlhf-dark.svg"><img src="assets/logos/openrlhf.svg" alt="OpenRLHF 4-Line SDK" width="152" height="44"></picture></a>
 </p>
 
-- **Built-in training &amp; execution:** Ships full training and rollout integration with [**TorchTitan**](https://github.com/pytorch/torchtitan), [**vLLM**](https://github.com/vllm-project/vllm), [**Tinker**](https://thinkingmachines.ai/tinker/), [**open-daytona**](https://github.com/andylizf/open-daytona), and [**Harbor**](https://www.harborframework.com/).
+- **Built-in training &amp; execution:** Ships full training and rollout integration with [**TorchTitan**](https://github.com/pytorch/torchtitan), [**vLLM**](https://github.com/vllm-project/vllm), [**Tinker**](https://thinkingmachines.ai/tinker/), [**Daytona**](https://www.daytona.io/) (with our Daytona-compatible local runner [**open-daytona**](https://github.com/andylizf/open-daytona)), and [**Harbor**](https://www.harborframework.com/).
 - **Drop-in SDK compatibility:** Connects to [**SkyRL**](https://github.com/skyrl-project/SkyRL), [**veRL**](https://github.com/verl-project/verl), [**TRL**](https://github.com/huggingface/trl), [**OpenRLHF**](https://github.com/OpenRLHF/OpenRLHF), or any custom trainer loop via `sample()`, `report()`, and `sync()`.
 
 ## Reproduce Our Paper
 
 ### 1. Credentials
 
-Configure sandbox access (local [`open-daytona`](https://github.com/andylizf/open-daytona) or Daytona keys) and `ANTHROPIC_API_KEY` for Claude/Codex rewriting:
+Configure sandbox access ([Daytona](https://www.daytona.io/) keys or the Daytona-compatible local [`open-daytona`](https://github.com/andylizf/open-daytona) runner) and `ANTHROPIC_API_KEY` for Claude/Codex rewriting:
 
 ```bash
 export DAYTONA_API_KEY=dtn_...
@@ -290,7 +290,7 @@ If you reproduce our results or hit any trouble, reach out to [Yichuan Wang](htt
 
 ## Contributing, Acknowledgements &amp; License
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md). We thank Charlie Ruan, Rulin Shao, Qiuyang Mang, Dacheng Li, Shiyi Cao, Zhongzhi Li, Yihang Yao, Wenhao Chai, and Bo Peng for helpful discussions and feedback. Built on [TorchTitan](https://github.com/pytorch/torchtitan), [vLLM](https://github.com/vllm-project/vllm), [Daytona](https://www.daytona.io/), and [Harbor](https://www.harborframework.com). Licensed under BSD 3-Clause ([`LICENSE`](LICENSE)).
 
 ## Citation
 

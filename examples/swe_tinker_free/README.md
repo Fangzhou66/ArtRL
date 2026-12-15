@@ -6,7 +6,7 @@ Runs online ArtRL group training on real repository software engineering tasks f
 
 - Python `3.12+` and `uv pip install -e ".[swe,evolve]"` (installs `tinker`, `tml-renderers`, `datasets`, `daytona`, and `art-rl`)
 - `TINKER_API_KEY` exported for `$0` free-tier cloud sampling and LoRA updates (`Inkling-2-Mini:free`)
-- Local sandboxes via [`open-daytona`](https://github.com/andylizf/open-daytona) on your machine (`pip install open-daytona && open-daytona up`, no Docker or root needed on Linux; auto-detected by `run.sh`), or export `DAYTONA_API_KEY` and `DAYTONA_API_URL` for another Daytona server
+- [Daytona](https://www.daytona.io/) sandboxes via `DAYTONA_API_KEY` and `DAYTONA_API_URL`, or locally on your machine using our Daytona-compatible [`open-daytona`](https://github.com/andylizf/open-daytona) runner (`pip install open-daytona && open-daytona up`, no Docker or root needed on Linux; auto-detected by `run.sh`)
 - Task-author CLI credentials (`claude` or `codex`, matching `--author`) for live rewrites in `author.py`
 
 ## Quick Start
