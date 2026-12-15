@@ -21,6 +21,6 @@ import reproduce_loop as eo  # noqa: E402
 
 def test_record_only_checks_reach_rewrite_json():
     src = inspect.getsource(eo.handle)
-    copied = src[src.index('"test_removal",'): src.index("if key in rec:")]
+    copied = src[src.index('"test_removal",') : src.index("if key in rec:")]
     for key in ("publish_weak_audit", "peer_overlap"):
         assert f'"{key}",' in copied, key

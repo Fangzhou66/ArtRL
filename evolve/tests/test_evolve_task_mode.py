@@ -19,9 +19,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import reproduce_loop as od
 import finalize_interrupted_traces as fit
 import pytest
+import reproduce_loop as od
 import test_evolve_lineage as tl
 from tmax import layout
 
@@ -38,10 +38,16 @@ def _run(root: layout.Root, *args: str) -> subprocess.CompletedProcess:
     env = {
         **os.environ,
         "TRL_BASE": str(root.path),
-        "PYTHONPATH": os.pathsep.join(p for p in (str(REPO), os.environ.get("PYTHONPATH")) if p),
+        "PYTHONPATH": os.pathsep.join(
+            p for p in (str(REPO), os.environ.get("PYTHONPATH")) if p
+        ),
     }
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=300
+        [sys.executable, str(SCRIPT), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
 
 
@@ -51,7 +57,9 @@ def test_task_processes_and_a_whole_root_loop_exclude_each_other(tmp_path):
     try:
         assert od._PUBLISH_LOCK == root.evolution.path / "publish.lock"
         whole = _run(root, "--once")
-        assert whole.returncode == 1 and "another instance already runs" in whole.stderr, whole.stderr
+        assert (
+            whole.returncode == 1 and "another instance already runs" in whole.stderr
+        ), whole.stderr
         same = _run(root, "--task", "tw_a")
         assert same.returncode == 1 and "evolution/locks (" in same.stderr, same.stderr
         # Another task of the same root runs (an empty root: nothing to handle).
@@ -64,7 +72,9 @@ def test_task_processes_and_a_whole_root_loop_exclude_each_other(tmp_path):
     fd = od.acquire_singleton(root.evolution.loop_lock)
     try:
         refused = _run(root, "--task", "tw_a")
-        assert refused.returncode == 1 and "a whole-root loop runs" in refused.stderr, refused.stderr
+        assert (
+            refused.returncode == 1 and "a whole-root loop runs" in refused.stderr
+        ), refused.stderr
     finally:
         os.close(fd)
 
@@ -86,12 +96,16 @@ def test_task_mode_handles_only_its_task(tmp_path, monkeypatch):
     monkeypatch.setenv("EVOLVE_REWRITE_BUDGET_SEC", "86400")
     rounds = []
     real = od.run_round
-    monkeypatch.setattr(od, "run_round", lambda *a, **kw: rounds.append(kw) or real(*a, **kw))
+    monkeypatch.setattr(
+        od, "run_round", lambda *a, **kw: rounds.append(kw) or real(*a, **kw)
+    )
     monkeypatch.setattr(sys, "argv", ["reproduce_loop.py", "--task", "tw_a"])
     od.main()
     assert rounds[0]["only"] == "tw_a" and rounds[0]["workers"] == 1
     assert [s["signal"]["task"] for s in seen] == ["tw_a"]
-    assert [(l["task"], l["outcome"]) for l in tl._ledger(root)] == [("tw_a", "handled")]
+    assert [(l["task"], l["outcome"]) for l in tl._ledger(root)] == [
+        ("tw_a", "handled")
+    ]
     assert other in {s.sid for s in od.discover(root, od.load_ledger(root))}
     assert root.evolution.status.exists()
 
@@ -125,8 +139,16 @@ def test_publish_lock_serializes_task_processes(tmp_path, monkeypatch):
 
 def _running(root: layout.Root, task: str) -> layout.RewriteDir:
     rw = root.evolution.task(task).rewrite("harder", "20261106-100000Z")
-    layout.write_json_atomic(rw.meta, {"task": task, "status": "running", "finished": None,
-                                       "signal": f"run/{task}--g1", "job": "harder"})
+    layout.write_json_atomic(
+        rw.meta,
+        {
+            "task": task,
+            "status": "running",
+            "finished": None,
+            "signal": f"run/{task}--g1",
+            "job": "harder",
+        },
+    )
     return rw
 
 

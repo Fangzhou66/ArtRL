@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import reproduce_loop as od
 import pytest
+import reproduce_loop as od
 from tmax import layout
 
 SCRIPT = Path(od.__file__).resolve()
@@ -32,7 +32,9 @@ def _env(root: layout.Root) -> dict[str, str]:
     return {
         **os.environ,
         "TRL_BASE": str(root.path),
-        "PYTHONPATH": os.pathsep.join(p for p in (str(REPO), os.environ.get("PYTHONPATH")) if p),
+        "PYTHONPATH": os.pathsep.join(
+            p for p in (str(REPO), os.environ.get("PYTHONPATH")) if p
+        ),
     }
 
 

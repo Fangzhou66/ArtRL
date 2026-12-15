@@ -31,6 +31,7 @@ def test_the_test_removal_guard_is_off_by_default(monkeypatch):
     monkeypatch.delenv("EVOLVE_REJECT_UNDECLARED_TEST_REMOVAL")
     assert not od.reject_undeclared_test_removal()
 
+
 SEED_TESTS = """\
 def test_output_exists():
     assert True
@@ -93,7 +94,9 @@ def test_undeclared_test_removal_is_rejected(tmp_path, monkeypatch):
 
 
 def test_removed_class_method_counts(tmp_path, monkeypatch):
-    tests = SEED_TESTS.replace("    def test_header(self):\n        assert True\n", "    pass\n")
+    tests = SEED_TESTS.replace(
+        "    def test_header(self):\n        assert True\n", "    pass\n"
+    )
     meta, _ = _run(tmp_path, monkeypatch, direction="harder", tests=tests)
     assert meta["status"] == "rejected"
     assert "TestFormat.test_header" in meta["reason"]
@@ -114,7 +117,9 @@ def test_removal_declared_in_a_repair_is_accepted(tmp_path, monkeypatch):
 
 
 def test_removal_declared_in_hardening_notes_is_accepted(tmp_path, monkeypatch):
-    notes = {"hardening.md": "Merged test_decompresses_second_file_correctly into one.\n"}
+    notes = {
+        "hardening.md": "Merged test_decompresses_second_file_correctly into one.\n"
+    }
     meta, _ = _run(tmp_path, monkeypatch, direction="harder", tests=KEPT, notes=notes)
     assert meta["status"] == "accepted"
 
@@ -162,8 +167,12 @@ def test_unparseable_test_file_falls_back_to_top_level_defs(tmp_path):
 
 @pytest.mark.parametrize(
     "expected, status",
-    [("12 of 12", "rejected"), ("11 of 12", "rejected"), ("10 of 12", "accepted"),
-     ("6 of 12", "accepted")],
+    [
+        ("12 of 12", "rejected"),
+        ("11 of 12", "rejected"),
+        ("10 of 12", "accepted"),
+        ("6 of 12", "accepted"),
+    ],
 )
 def test_easier_prediction_band(tmp_path, monkeypatch, expected, status):
     meta, _ = _run(tmp_path, monkeypatch, simplify={"expected": expected})

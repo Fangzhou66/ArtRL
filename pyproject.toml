@@ -45,6 +45,12 @@ tinker = [
     "aiohttp",
     "renderers @ git+https://github.com/PrimeIntellect-ai/renderers.git@2a7e77eb14dd2a1b26bafce580d17934d374faa2",
 ]
+# examples/math_tinker_free & examples/sokoban_tinker: Tinker cloud RL + Inkling's chat format + math checker.
+math = [
+    "art-rl[tinker]",
+    "tml-renderers",
+    "math-verify",
+]
 # examples/swe_tinker_free: Tinker cloud RL + Inkling's chat format + OpenDaytona SWE sandboxes.
 swe = [
     "art-rl[tinker]",

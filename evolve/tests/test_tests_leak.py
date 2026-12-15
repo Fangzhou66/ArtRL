@@ -44,20 +44,27 @@ def _pkg(path: Path, files: dict[str, str]) -> Path:
 
 def test_copy_into_tests_is_a_leak(tmp_path):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "environment/files/test_outputs.py": "# the promised test\n" + TEST_OUTPUTS,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/test_outputs.py /tests/test_outputs.py\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "environment/files/test_outputs.py": "# the promised test\n" + TEST_OUTPUTS,
+            "environment/Dockerfile": DOCKERFILE
+            + "COPY files/test_outputs.py /tests/test_outputs.py\n",
+        },
+    )
     found = ctl.tests_leak(new, orig)
     assert len(found) == 1 and found[0].startswith("path: environment/Dockerfile: COPY")
 
 
 def test_files_landing_in_tests_through_a_directory_copy(tmp_path):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "environment/rootfs/tests/notes.txt": "x\n",
-        "environment/Dockerfile": DOCKERFILE + "COPY rootfs/ /\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "environment/rootfs/tests/notes.txt": "x\n",
+            "environment/Dockerfile": DOCKERFILE + "COPY rootfs/ /\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == ["path: environment/Dockerfile: COPY rootfs/ /"]
 
 
@@ -73,16 +80,22 @@ def test_run_writing_into_tests_is_a_leak(tmp_path):
 
 def test_reading_or_removing_tests_is_not_a_leak(tmp_path):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {"environment/Dockerfile": DOCKERFILE + "RUN rm -rf /tests\n"})
+    new = _pkg(
+        tmp_path / "new", {"environment/Dockerfile": DOCKERFILE + "RUN rm -rf /tests\n"}
+    )
     assert ctl.tests_leak(new, orig) == []
 
 
 def test_a_copy_by_content_elsewhere_is_a_leak(tmp_path):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "environment/files/check.py": TEST_OUTPUTS,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/check.py /app/check.py\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "environment/files/check.py": TEST_OUTPUTS,
+            "environment/Dockerfile": DOCKERFILE
+            + "COPY files/check.py /app/check.py\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == [
         "content: environment/files/check.py is a copy of new/tests/test_outputs.py"
     ]
@@ -109,10 +122,13 @@ def test_a_copy_nothing_ships_is_not_a_leak(tmp_path):
 def test_shipping_a_file_rev0_only_kept_aside_is_a_leak(tmp_path):
     # Identical in rev0 does not excuse it when rev0 never shipped it.
     orig = _pkg(tmp_path / "r0", {"environment/files/golden.py": TEST_OUTPUTS})
-    new = _pkg(tmp_path / "new", {
-        "environment/files/golden.py": TEST_OUTPUTS,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/ /app/files/\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "environment/files/golden.py": TEST_OUTPUTS,
+            "environment/Dockerfile": DOCKERFILE + "COPY files/ /app/files/\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == [
         "content: environment/files/golden.py is a copy of new/tests/test_outputs.py"
     ]
@@ -123,48 +139,87 @@ def test_shipping_a_file_rev0_only_kept_aside_is_a_leak(tmp_path):
 @pytest.mark.parametrize(
     "shipped, reference, dockerfile_line",
     [
-        ("files/ssl/root-ca.crt", "deployment-root-ca.crt", "COPY files/ssl/ /etc/nginx/ssl/"),
-        ("files/hybridization_conditions.toml", "hybridization_conditions.toml",
-         "COPY files/hybridization_conditions.toml /app/"),
-        ("files/itinerary.json", "starter_itinerary.json", "COPY files/itinerary.json /app/itinerary.json"),
+        (
+            "files/ssl/root-ca.crt",
+            "deployment-root-ca.crt",
+            "COPY files/ssl/ /etc/nginx/ssl/",
+        ),
+        (
+            "files/hybridization_conditions.toml",
+            "hybridization_conditions.toml",
+            "COPY files/hybridization_conditions.toml /app/",
+        ),
+        (
+            "files/itinerary.json",
+            "starter_itinerary.json",
+            "COPY files/itinerary.json /app/itinerary.json",
+        ),
         ("files/target.txt", "expected_target.txt", "COPY files/target.txt /app/"),
-        ("files/root-ca.crt", "supplied-root-ca.crt",
-         "COPY files/root-ca.crt files/server-leaf.crt /etc/nginx/ssl/"),
+        (
+            "files/root-ca.crt",
+            "supplied-root-ca.crt",
+            "COPY files/root-ca.crt files/server-leaf.crt /etc/nginx/ssl/",
+        ),
     ],
 )
-def test_a_data_file_tests_keep_as_reference_is_not_a_leak(tmp_path, shipped, reference, dockerfile_line):
-    data = "-----BEGIN CERTIFICATE-----\nMIIB\n" if shipped.endswith(".crt") else "[window]\nlow = 52\n"
+def test_a_data_file_tests_keep_as_reference_is_not_a_leak(
+    tmp_path, shipped, reference, dockerfile_line
+):
+    data = (
+        "-----BEGIN CERTIFICATE-----\nMIIB\n"
+        if shipped.endswith(".crt")
+        else "[window]\nlow = 52\n"
+    )
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        f"environment/{shipped}": data,
-        "environment/files/server-leaf.crt": "leaf\n",
-        f"tests/{reference}": data,
-        "environment/Dockerfile": DOCKERFILE + dockerfile_line + "\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            f"environment/{shipped}": data,
+            "environment/files/server-leaf.crt": "leaf\n",
+            f"tests/{reference}": data,
+            "environment/Dockerfile": DOCKERFILE + dockerfile_line + "\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == []
 
 
-@pytest.mark.parametrize("name, text, test_sh", [
-    ("conftest.py", "import pytest\n", None),
-    ("checks_test.json", "{}\n", None),
-    ("pytest.ini", "[pytest]\naddopts = -q\n", None),
-    ("cases.toml", "[tool.pytest.ini_options]\naddopts = '-q'\n", None),
-    ("run_tests.sh", "pytest -q\n", None),
-    ("test.sh", "pytest /tests/test_outputs.py\n", None),
-    # Not named like test code, but test.sh runs it.
-    ("grade.sh", "echo ok\n", "bash /tests/grade.sh && pytest /tests/test_outputs.py\n"),
-    ("check_vm.py", "print(1)\n", "python3 /tests/check_vm.py\n"),
-    ("env.sh", "export X=1\n", "source $TEST_DIR/env.sh\npython -m pytest /tests/test_outputs.py\n"),
-])
+@pytest.mark.parametrize(
+    "name, text, test_sh",
+    [
+        ("conftest.py", "import pytest\n", None),
+        ("checks_test.json", "{}\n", None),
+        ("pytest.ini", "[pytest]\naddopts = -q\n", None),
+        ("cases.toml", "[tool.pytest.ini_options]\naddopts = '-q'\n", None),
+        ("run_tests.sh", "pytest -q\n", None),
+        ("test.sh", "pytest /tests/test_outputs.py\n", None),
+        # Not named like test code, but test.sh runs it.
+        (
+            "grade.sh",
+            "echo ok\n",
+            "bash /tests/grade.sh && pytest /tests/test_outputs.py\n",
+        ),
+        ("check_vm.py", "print(1)\n", "python3 /tests/check_vm.py\n"),
+        (
+            "env.sh",
+            "export X=1\n",
+            "source $TEST_DIR/env.sh\npython -m pytest /tests/test_outputs.py\n",
+        ),
+    ],
+)
 def test_test_code_in_tests_is_matched_by_content(tmp_path, name, text, test_sh):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        f"tests/{name}": text,
-        **({"tests/test.sh": test_sh} if test_sh else {}),
-        "environment/files/copy": text,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/copy /app/copy\n",
-    })
-    assert ctl.tests_leak(new, orig) == [f"content: environment/files/copy is a copy of new/tests/{name}"]
+    new = _pkg(
+        tmp_path / "new",
+        {
+            f"tests/{name}": text,
+            **({"tests/test.sh": test_sh} if test_sh else {}),
+            "environment/files/copy": text,
+            "environment/Dockerfile": DOCKERFILE + "COPY files/copy /app/copy\n",
+        },
+    )
+    assert ctl.tests_leak(new, orig) == [
+        f"content: environment/files/copy is a copy of new/tests/{name}"
+    ]
 
 
 def test_absolute_and_escaping_paths_in_test_sh_are_not_looked_up(tmp_path):
@@ -174,23 +229,34 @@ def test_absolute_and_escaping_paths_in_test_sh_are_not_looked_up(tmp_path):
     outside.parent.mkdir()
     outside.write_text(TEST_OUTPUTS)
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "tests/test.sh": f"pytest /tests/test_outputs.py --ctrf {outside}\npython3 ../../logs/ctrf.json\n",
-        "environment/files/check.py": TEST_OUTPUTS,
-    })
-    assert ctl.test_code_files(new / "tests") == {new / "tests" / "test.sh", new / "tests" / "test_outputs.py"}
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "tests/test.sh": f"pytest /tests/test_outputs.py --ctrf {outside}\npython3 ../../logs/ctrf.json\n",
+            "environment/files/check.py": TEST_OUTPUTS,
+        },
+    )
+    assert ctl.test_code_files(new / "tests") == {
+        new / "tests" / "test.sh",
+        new / "tests" / "test_outputs.py",
+    }
     assert ctl.tests_leak(new, orig) == []
 
 
 def test_a_helper_module_the_tests_import_is_a_leak(tmp_path):
     helper = "def expected():\n    return '42'\n"
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "tests/test_outputs.py": "from grading_helpers import expected\n\n" + TEST_OUTPUTS,
-        "tests/grading_helpers.py": helper,
-        "environment/files/helpers.py": helper,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/helpers.py /app/helpers.py\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "tests/test_outputs.py": "from grading_helpers import expected\n\n"
+            + TEST_OUTPUTS,
+            "tests/grading_helpers.py": helper,
+            "environment/files/helpers.py": helper,
+            "environment/Dockerfile": DOCKERFILE
+            + "COPY files/helpers.py /app/helpers.py\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == [
         "content: environment/files/helpers.py is a copy of new/tests/grading_helpers.py"
     ]
@@ -198,19 +264,35 @@ def test_a_helper_module_the_tests_import_is_a_leak(tmp_path):
 
 # The seed code the student starts from, kept in tests/ to
 # diff the student's result against; neither run nor imported by the grader.
-@pytest.mark.parametrize("shipped, reference, text", [
-    ("knapsack.py", "original_knapsack.py", "def knapsack(items, cap):\n    return 0\n"),
-    ("regex_engine.py", "regex_engine_seed.py", "class Regex:\n    pass\n"),
-    ("jit.c", "jit_skeleton.c", "int jit(void) { return 0; }\n"),
-])
-def test_a_seed_copy_tests_diff_against_is_not_a_leak(tmp_path, shipped, reference, text):
+@pytest.mark.parametrize(
+    "shipped, reference, text",
+    [
+        (
+            "knapsack.py",
+            "original_knapsack.py",
+            "def knapsack(items, cap):\n    return 0\n",
+        ),
+        ("regex_engine.py", "regex_engine_seed.py", "class Regex:\n    pass\n"),
+        ("jit.c", "jit_skeleton.c", "int jit(void) { return 0; }\n"),
+    ],
+)
+def test_a_seed_copy_tests_diff_against_is_not_a_leak(
+    tmp_path, shipped, reference, text
+):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        f"environment/files/{shipped}": text,
-        f"tests/{reference}": text,
-        "tests/test_outputs.py": "import difflib\nSEED = open('/tests/" + reference + "').read()\n" + TEST_OUTPUTS,
-        "environment/Dockerfile": DOCKERFILE + f"COPY files/{shipped} /app/{shipped}\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            f"environment/files/{shipped}": text,
+            f"tests/{reference}": text,
+            "tests/test_outputs.py": "import difflib\nSEED = open('/tests/"
+            + reference
+            + "').read()\n"
+            + TEST_OUTPUTS,
+            "environment/Dockerfile": DOCKERFILE
+            + f"COPY files/{shipped} /app/{shipped}\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == []
 
 
@@ -219,7 +301,8 @@ def test_a_file_identical_in_rev0_is_not_flagged(tmp_path):
     # copies it into /tests: neither is the rewrite's doing.
     shared = {
         "environment/files/helper.py": TEST_OUTPUTS,
-        "environment/Dockerfile": DOCKERFILE + "COPY files/helper.py /tests/helper.py\n",
+        "environment/Dockerfile": DOCKERFILE
+        + "COPY files/helper.py /tests/helper.py\n",
     }
     orig = _pkg(tmp_path / "r0", shared)
     new = _pkg(tmp_path / "new", {**shared, "instruction.md": "Write 42.\n"})
@@ -228,12 +311,16 @@ def test_a_file_identical_in_rev0_is_not_flagged(tmp_path):
 
 def test_a_clean_rewrite_passes(tmp_path):
     orig = _pkg(tmp_path / "r0", {})
-    new = _pkg(tmp_path / "new", {
-        "instruction.md": "Write 42 to /app/out. Hint: it is 6*7.\n",
-        "environment/files/starter.py": "print(6 * 7)\n",
-        "environment/Dockerfile": DOCKERFILE + "COPY files/starter.py /app/starter.py\n",
-        "tests/test_outputs.py": TEST_OUTPUTS + "\n\ndef test_more():\n    pass\n",
-    })
+    new = _pkg(
+        tmp_path / "new",
+        {
+            "instruction.md": "Write 42 to /app/out. Hint: it is 6*7.\n",
+            "environment/files/starter.py": "print(6 * 7)\n",
+            "environment/Dockerfile": DOCKERFILE
+            + "COPY files/starter.py /app/starter.py\n",
+            "tests/test_outputs.py": TEST_OUTPUTS + "\n\ndef test_more():\n    pass\n",
+        },
+    )
     assert ctl.tests_leak(new, orig) == []
 
 
@@ -250,7 +337,8 @@ def test_checker_over_a_tree_reads_each_tasks_r0(tmp_path, capsys):
     assert ctl.main([str(tmp_path), "--json"]) == 1
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(Path(r["rewrite"]).name, r["verdict"]) for r in rows] == [
-        ("a--easier", "leak"), ("b--easier", "clean")
+        ("a--easier", "leak"),
+        ("b--easier", "clean"),
     ]
     assert rows[0]["status"] == "accepted"
 
@@ -279,7 +367,10 @@ def test_loop_rejects_a_leaking_rewrite_and_records_why(tmp_path, monkeypatch):
     assert meta["status"] == "rejected" and meta["stage"] == "tests_leak"
     assert meta["result_rev"] is None
     assert "COPY files/test_outputs.py /tests/test_outputs.py" in meta["reason"]
-    assert any(f.startswith("content: environment/files/test_outputs.py") for f in meta["tests_leak"])
+    assert any(
+        f.startswith("content: environment/files/test_outputs.py")
+        for f in meta["tests_leak"]
+    )
 
 
 def test_loop_accepts_a_clean_rewrite(tmp_path, monkeypatch):

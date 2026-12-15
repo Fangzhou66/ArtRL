@@ -29,10 +29,19 @@ SEED = {
     "solution/solve.sh": "#!/bin/sh\n",
     "tests/test.sh": "echo 1 > /app/reward.txt\n",
 }
-FLAGS = ("EVOLVE_NO_HISTORY", "EVOLVE_HISTORY_OUTCOME_ONLY", "EVOLVE_HIER_MEMORY",
-         "EVOLVE_REWRITE_CONTEXT", "EVOLVE_HORIZON_ROOTS", "EVOLVE_REQUIRE_REPLAY", "EVOLVE_DEEP_RESEARCH")
-POINTER = ("traces/history/outcomes.md lists each earlier version of this task with only "
-           "its rewrite direction and measured solve count.\n")
+FLAGS = (
+    "EVOLVE_NO_HISTORY",
+    "EVOLVE_HISTORY_OUTCOME_ONLY",
+    "EVOLVE_HIER_MEMORY",
+    "EVOLVE_REWRITE_CONTEXT",
+    "EVOLVE_HORIZON_ROOTS",
+    "EVOLVE_REQUIRE_REPLAY",
+    "EVOLVE_DEEP_RESEARCH",
+)
+POINTER = (
+    "traces/history/outcomes.md lists each earlier version of this task with only "
+    "its rewrite direction and measured solve count.\n"
+)
 
 
 def _package(path: Path, files: dict[str, str]) -> None:
@@ -54,30 +63,67 @@ def _lineage(tmp_path):
     root = layout.Root(tmp_path / "root")
     task = root.evolution.task("tw_a")
     _package(task.rev(0), SEED)
-    _package(task.rev(1), {**SEED, "instruction.md": SEED["instruction.md"] + "Hint: sort first.\n"})
-    _package(task.rev(2), {**SEED, "instruction.md": "Write the sorted report to /app/report.txt.\n"})
+    _package(
+        task.rev(1),
+        {**SEED, "instruction.md": SEED["instruction.md"] + "Hint: sort first.\n"},
+    )
+    _package(
+        task.rev(2),
+        {**SEED, "instruction.md": "Write the sorted report to /app/report.txt.\n"},
+    )
     signals = root.run(RUN).signals
     signals.mkdir(parents=True)
-    (signals / "tw_a--g7.json").write_text(json.dumps(
-        {"run": RUN, "group": 7, "rev": 1, "solved": 12, "total": 12}))
+    (signals / "tw_a--g7.json").write_text(
+        json.dumps({"run": RUN, "group": 7, "rev": 1, "solved": 12, "total": 12})
+    )
 
     first = layout.RewriteDir(task.rewrites / "20260901-000000Z--easier")
     _package(first.package, {**SEED, "run/simplify.json": '{"expected": "6 of 12"}'})
-    layout.write_json_atomic(first.meta, {
-        "job": "easier", "input_rev": 0, "result_rev": 1, "status": "accepted",
-        "reason": "SECRET-ACCEPT-REASON",
-        "student_feedback": {"measurement": {"run": RUN, "group": 3, "rev": 0, "solved": 0, "total": 12}}})
+    layout.write_json_atomic(
+        first.meta,
+        {
+            "job": "easier",
+            "input_rev": 0,
+            "result_rev": 1,
+            "status": "accepted",
+            "reason": "SECRET-ACCEPT-REASON",
+            "student_feedback": {
+                "measurement": {
+                    "run": RUN,
+                    "group": 3,
+                    "rev": 0,
+                    "solved": 0,
+                    "total": 12,
+                }
+            },
+        },
+    )
     rejected = layout.RewriteDir(task.rewrites / "20260902-000000Z--harder")
     _package(rejected.package, {**SEED, "run/failure.txt": "SECRET-FAILURE\n"})
-    layout.write_json_atomic(rejected.meta, {
-        "job": "harder", "input_rev": 1, "result_rev": None, "status": "rejected",
-        "stage": "oracle", "reason": "SECRET-REJECT-REASON",
-        "student_feedback": {"measurement": {"solved": 11, "total": 12}}})
+    layout.write_json_atomic(
+        rejected.meta,
+        {
+            "job": "harder",
+            "input_rev": 1,
+            "result_rev": None,
+            "status": "rejected",
+            "stage": "oracle",
+            "reason": "SECRET-REJECT-REASON",
+            "student_feedback": {"measurement": {"solved": 11, "total": 12}},
+        },
+    )
     second = layout.RewriteDir(task.rewrites / "20260903-000000Z--harder")
     _package(second.package, {**SEED, "run/hardening.md": "SECRET-NOTES\n"})
-    layout.write_json_atomic(second.meta, {
-        "job": "harder", "input_rev": 1, "result_rev": 2, "status": "accepted",
-        "signal": f"{RUN}/tw_a--g7"})
+    layout.write_json_atomic(
+        second.meta,
+        {
+            "job": "harder",
+            "input_rev": 1,
+            "result_rev": 2,
+            "status": "accepted",
+            "signal": f"{RUN}/tw_a--g7",
+        },
+    )
     now = layout.RewriteDir(task.rewrites / "20260904-000000Z--harder")
     now.traces.mkdir(parents=True)
     d = {"task": "tw_a", "run": RUN, "group": 9, "rev": 2, "solved": 5, "total": 12}
@@ -87,8 +133,11 @@ def _lineage(tmp_path):
 def _tree(path: Path) -> dict[str, bytes]:
     """Every staged file; record.md names the root's absolute path, so it is made relative."""
     root = str(path.parents[6]).encode()
-    return {str(p.relative_to(path)): p.read_bytes().replace(root, b"<root>")
-            for p in sorted(path.rglob("*")) if p.is_file()}
+    return {
+        str(p.relative_to(path)): p.read_bytes().replace(root, b"<root>")
+        for p in sorted(path.rglob("*"))
+        if p.is_file()
+    }
 
 
 def _stage(tmp_path, name="a"):
@@ -98,9 +147,18 @@ def _stage(tmp_path, name="a"):
 
 
 def _prompt(monkeypatch, now):
-    monkeypatch.setattr(v2.ts, "size_of", lambda *a, **k: {"solution_lines": 10, "verifier_asserts": 5})
-    return v2._job_prompt(now, {"solve_sh": "", "test_state_py": ""}, "harder", 12, 12, 600,
-                          {"test_state_py": "tests/test_outputs.py", "solve_sh": "solution/solve.sh"})
+    monkeypatch.setattr(
+        v2.ts, "size_of", lambda *a, **k: {"solution_lines": 10, "verifier_asserts": 5}
+    )
+    return v2._job_prompt(
+        now,
+        {"solve_sh": "", "test_state_py": ""},
+        "harder",
+        12,
+        12,
+        600,
+        {"test_state_py": "tests/test_outputs.py", "solve_sh": "solution/solve.sh"},
+    )
 
 
 def test_off_staging_and_prompt_are_unchanged_with_history(tmp_path, monkeypatch):
@@ -127,7 +185,9 @@ def test_off_staging_and_prompt_are_unchanged_under_no_history(tmp_path, monkeyp
     assert _tree(now.traces) == {}
     prompt = _prompt(monkeypatch, now)
     assert "traces/history" not in prompt and POINTER not in prompt
-    assert v2._fallback("harder") == v2._FALLBACK["harder"].replace(" (traces/history)", "")
+    assert v2._fallback("harder") == v2._FALLBACK["harder"].replace(
+        " (traces/history)", ""
+    )
 
 
 def test_outcome_only_stages_only_the_outcomes_page(tmp_path, monkeypatch):
@@ -143,13 +203,17 @@ def test_outcome_only_stages_only_the_outcomes_page(tmp_path, monkeypatch):
         "r1 (easier from r0): 12/12 measured\n"
         "r2 (harder from r1): 5/12 measured (the revision you are rewriting now)\n"
     )
-    assert "SECRET" not in page and "11/12" not in page  # the rejected rewrite made no version
+    assert (
+        "SECRET" not in page and "11/12" not in page
+    )  # the rejected rewrite made no version
     prompt = _prompt(monkeypatch, now)
     assert prompt.count(POINTER) == 1 and "\n" + POINTER in prompt
     assert v2._HISTORY not in prompt and "summary.md" not in prompt
     # Everything else as under NO_HISTORY alone: the prompt differs by the pointer line only.
     monkeypatch.delenv("EVOLVE_HISTORY_OUTCOME_ONLY")
-    assert _prompt(monkeypatch, _stage(tmp_path, "nohist")) == prompt.replace("\n" + POINTER, "")
+    assert _prompt(monkeypatch, _stage(tmp_path, "nohist")) == prompt.replace(
+        "\n" + POINTER, ""
+    )
 
 
 def test_outcome_only_pointer_on_the_agentic_path_and_in_memory(tmp_path, monkeypatch):
@@ -163,7 +227,9 @@ def test_outcome_only_pointer_on_the_agentic_path_and_in_memory(tmp_path, monkey
     assert not ec.history_outcomes_staged(now.traces)
 
 
-def test_outcome_only_without_no_history_is_ignored_with_one_warning(tmp_path, monkeypatch, caplog):
+def test_outcome_only_without_no_history_is_ignored_with_one_warning(
+    tmp_path, monkeypatch, caplog
+):
     _clean(monkeypatch)
     plain = _tree(_stage(tmp_path, "plain").traces)
     _clean(monkeypatch, EVOLVE_HISTORY_OUTCOME_ONLY="1")
@@ -171,7 +237,9 @@ def test_outcome_only_without_no_history_is_ignored_with_one_warning(tmp_path, m
         now = _stage(tmp_path, "ignored")
         _stage(tmp_path, "again")
     assert _tree(now.traces) == plain
-    warnings = [r for r in caplog.records if "EVOLVE_HISTORY_OUTCOME_ONLY" in r.getMessage()]
+    warnings = [
+        r for r in caplog.records if "EVOLVE_HISTORY_OUTCOME_ONLY" in r.getMessage()
+    ]
     assert len(warnings) == 1
     assert not eo.history_outcome_only() and not ec.history_outcome_only()
     prompt = _prompt(monkeypatch, now)
@@ -190,5 +258,10 @@ def test_no_earlier_version_means_no_page_and_no_pointer(tmp_path, monkeypatch):
     t = fresh.evolution.task("tw_b")
     rw = layout.RewriteDir(t.rewrites / "20260901-000000Z--easier")
     rw.traces.mkdir(parents=True)
-    assert eo._write_history_outcomes(fresh, t, rw, current={"rev": 0, "solved": 0, "total": 12}) == 0
+    assert (
+        eo._write_history_outcomes(
+            fresh, t, rw, current={"rev": 0, "solved": 0, "total": 12}
+        )
+        == 0
+    )
     assert not (rw.traces / "history").exists()

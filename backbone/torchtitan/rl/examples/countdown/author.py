@@ -271,6 +271,7 @@ class Author:
             }
         )
         self.rng = random.Random(args.seed)
+
     def save(self) -> None:
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state, indent=1), encoding="utf-8")

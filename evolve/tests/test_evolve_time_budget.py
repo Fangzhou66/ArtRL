@@ -147,4 +147,6 @@ def test_records_without_timing_still_count_timeouts(tmp_path, monkeypatch):
     assert od.run_round(root, workers=1)["dropped"] == 1
     line = _by_signal(root)[sid]
     assert line["time_budget"]["exec_share"] is None
-    assert "10/12 attempts" in line["detail"] and "? s/turn generating" in line["detail"]
+    assert (
+        "10/12 attempts" in line["detail"] and "? s/turn generating" in line["detail"]
+    )

@@ -40,10 +40,23 @@ def _group(root, task, group, solved, total=12, rev=0):
         reward = 1.0 if i < solved else 0.0
         rollout_record.write_record(
             run.rollout_record(task, group, i),
-            {"task": task, "rev": rev, "run": RUN, "group": group, "rollout": i,
-             "reward": reward, "agent": "terminus"},
-            [{"turn": 1, "keystrokes": [f"echo {task}-{i}\n"], "output": "SECRET OUTPUT"},
-             {"turn": 2, "keystrokes": [], "task_complete": True, "output": ""}],
+            {
+                "task": task,
+                "rev": rev,
+                "run": RUN,
+                "group": group,
+                "rollout": i,
+                "reward": reward,
+                "agent": "terminus",
+            },
+            [
+                {
+                    "turn": 1,
+                    "keystrokes": [f"echo {task}-{i}\n"],
+                    "output": "SECRET OUTPUT",
+                },
+                {"turn": 2, "keystrokes": [], "task_complete": True, "output": ""},
+            ],
         )
 
 
@@ -55,11 +68,11 @@ def _instruction(root, task, rev=0):
 
 def test_stage_picks_newest_in_band_groups_and_skips_the_current_task(tmp_path):
     root = layout.Root(tmp_path)
-    _group(root, "easy", 50, 12)     # all solved: out of band
-    _group(root, "hard", 49, 0)      # none solved: out of band
-    _group(root, "self", 48, 5)      # in band, but it is the task being rewritten
+    _group(root, "easy", 50, 12)  # all solved: out of band
+    _group(root, "hard", 49, 0)  # none solved: out of band
+    _group(root, "self", 48, 5)  # in band, but it is the task being rewritten
     _group(root, "p1", 47, 4)
-    _group(root, "p1", 10, 12)       # older group of p1 is ignored
+    _group(root, "p1", 10, 12)  # older group of p1 is ignored
     _group(root, "p2", 46, 8)
     _group(root, "p3", 45, 3, rev=2)
     for t in ("p1", "p2"):
@@ -72,7 +85,10 @@ def test_stage_picks_newest_in_band_groups_and_skips_the_current_task(tmp_path):
     assert staged["root"] == str(root.path)
     index = staged["peers"]
     assert [(p["task"], p["group"], p["solved"], p["total"]) for p in index] == [
-        ("p1", 47, 4, 12), ("p2", 46, 8, 12), ("p3", 45, 3, 12)]
+        ("p1", 47, 4, 12),
+        ("p2", 46, 8, 12),
+        ("p3", 45, 3, 12),
+    ]
     p1 = traces / "peers" / "peer-1"
     assert (p1 / "instruction.md").read_text() == "Do p1.\n"
     assert (traces / "peers" / "peer-3" / "instruction.md").read_text() == "Do p3.\n"
@@ -102,20 +118,26 @@ def test_no_peers_still_stages_the_root_pointer(tmp_path):
     traces = tmp_path / "traces"
     assert pc.stage(root, "self", traces, {"run": RUN}) == 0
     assert json.loads((traces / "peers" / "index.json").read_text()) == {
-        "root": str(root.path), "peers": []}
+        "root": str(root.path),
+        "peers": [],
+    }
 
 
 def test_stage_never_raises(tmp_path):
     root = layout.Root(tmp_path)
-    assert pc.stage(root, "self", tmp_path / "traces", {}) == 0  # no run: logged, skipped
+    assert (
+        pc.stage(root, "self", tmp_path / "traces", {}) == 0
+    )  # no run: logged, skipped
     assert not (tmp_path / "traces" / "peers").exists()
 
 
 def test_long_commands_are_cut(tmp_path):
     path = tmp_path / "r.jsonl"
     rollout_record.write_record(
-        path, {"agent": "terminus"},
-        [{"turn": t, "keystrokes": ["x" * 1000], "output": ""} for t in range(1, 40)])
+        path,
+        {"agent": "terminus"},
+        [{"turn": t, "keystrokes": ["x" * 1000], "output": ""} for t in range(1, 40)],
+    )
     text = pc.commands(path)
     assert "[cut]" in text and text.endswith("[cut: 39 turns in all]\n")
     assert len(text) < pc.COMMANDS_CHARS + 100
@@ -138,9 +160,16 @@ def test_loop_stages_peers_only_under_the_flag(tmp_path, monkeypatch, flag):
     for i in range(12):
         rollout_record.write_record(
             run.rollout_record("tw_peer", 5, i),
-            {"task": "tw_peer", "rev": 0, "run": tl.RUN, "group": 5, "rollout": i,
-             "reward": 1.0 if i < 6 else 0.0},
-            [{"turn": 1, "keystrokes": ["make\n"], "output": ""}])
+            {
+                "task": "tw_peer",
+                "rev": 0,
+                "run": tl.RUN,
+                "group": 5,
+                "rollout": i,
+                "reward": 1.0 if i < 6 else 0.0,
+            },
+            [{"turn": 1, "keystrokes": ["make\n"], "output": ""}],
+        )
     seen = []
     stub = od.fb.process_one
 
@@ -158,7 +187,8 @@ def test_loop_stages_peers_only_under_the_flag(tmp_path, monkeypatch, flag):
     [index] = seen
     assert index["root"] == str(root.path)
     assert [(p["task"], p["solved"], p["total"]) for p in index["peers"]] == [
-        ("tw_peer", 6, 12)]
+        ("tw_peer", 6, 12)
+    ]
 
 
 def _counting_listdir(monkeypatch, delay=0.0):
@@ -214,8 +244,10 @@ def test_concurrent_workers_share_one_live_listing(tmp_path, monkeypatch):
     calls = _counting_listdir(monkeypatch, delay=0.2)
     run = root.run(RUN)
     results = []
-    workers = [threading.Thread(target=lambda: results.append(pc._latest_groups(run)))
-               for _ in range(8)]
+    workers = [
+        threading.Thread(target=lambda: results.append(pc._latest_groups(run)))
+        for _ in range(8)
+    ]
     for w in workers:
         w.start()
     for w in workers:
