@@ -84,7 +84,7 @@ git clone https://github.com/facebookresearch/ArtRL.git && cd ArtRL
 uv pip install -e ".[all]" && art-rl test smoke
 ```
 
-For Linux GPU cluster training with TorchTitan, sync `uv sync --project tmax/runbook`.
+For Linux GPU weight sync with TorchTitan, also install [TorchStore](https://github.com/meta-pytorch/torchstore) (`uv pip install --no-deps "git+https://github.com/meta-pytorch/torchstore.git@5a4d5d3f4d653f2ed7cc913a66e49f822dfd6c1d"`), or run `uv sync --project tmax/runbook` for the pinned paper environment.
 
 ## Quick Start
 
@@ -104,6 +104,13 @@ Run the async rewriter in a second terminal, or replay a recorded transition off
 ```bash
 art-rl evolve --root ./exp   # add `--once --dry --limit 1` for an offline dry-run
 ```
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/sdk_terminals-dark.svg">
+    <img src="assets/sdk_terminals.svg" alt="Two-terminal ArtRL loop: RL trainer emits 0/k and k/k signals into ./exp while async art-rl evolve rewrites, verifies, and hot-swaps updated tasks back with zero trainer pause" width="100%">
+  </picture>
+</p>
 
 ### 2. Runnable Examples
 
