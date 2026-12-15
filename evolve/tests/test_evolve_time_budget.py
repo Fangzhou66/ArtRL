@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import evolve_ondella as od
+import reproduce_loop as od
 import test_evolve_lineage as tl
 from tmax import layout
 
@@ -147,4 +147,6 @@ def test_records_without_timing_still_count_timeouts(tmp_path, monkeypatch):
     assert od.run_round(root, workers=1)["dropped"] == 1
     line = _by_signal(root)[sid]
     assert line["time_budget"]["exec_share"] is None
-    assert "10/12 attempts" in line["detail"] and "? s/turn generating" in line["detail"]
+    assert (
+        "10/12 attempts" in line["detail"] and "? s/turn generating" in line["detail"]
+    )

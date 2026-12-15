@@ -326,13 +326,9 @@ def _node(default) -> object:
             "backbone/torchtitan/rl/actors/rollout_worker.py",
             ("_make_generate_fn", "generate"),
         ),
-        (
-            "backbone/torchtitan/tmax/student_try_controller.py",
-            ("_evaluate_student_try", "generate"),
-        ),
         ("backbone/tinker/generate.py", ("TinkerGenerateFn", "__call__")),
     ],
-    ids=["controller", "rollout_worker", "student_try", "tinker"],
+    ids=["controller", "rollout_worker", "tinker"],
 )
 def test_a_generate_fn_takes_the_protocols_arguments(path, names):
     is_async, shape = _source_shape(path, *names)

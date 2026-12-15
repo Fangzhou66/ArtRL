@@ -20,8 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import task_package as ev
 import evolve_codex as ec
+import task_package as ev
 from tmax import layout
 
 
@@ -107,7 +107,10 @@ def test_model_is_its_own_knob(monkeypatch, claude):
     rw = layout.Root.from_env().evolution.task("model").rewrite("harder")
     with ec.session(rw, "agent", timeout=10) as run:
         cmd = ec._claude_cmd(
-            Path("/pkg"), run.meta["claude_session_id"], resume=False, model=run.meta["model"]
+            Path("/pkg"),
+            run.meta["claude_session_id"],
+            resume=False,
+            model=run.meta["model"],
         )
     assert cmd[cmd.index("--model") + 1] == "sonnet"
 
@@ -133,7 +136,10 @@ def test_effort_reaches_both_clis_and_the_session_record(monkeypatch, claude, ef
     rw = layout.Root.from_env().evolution.task("effort").rewrite("harder")
     with ec.session(rw, "agent", timeout=10) as run:
         cmd = ec._claude_cmd(
-            Path("/pkg"), run.meta["claude_session_id"], resume=False, model=run.meta["model"]
+            Path("/pkg"),
+            run.meta["claude_session_id"],
+            resume=False,
+            model=run.meta["model"],
         )
         assert cmd[cmd.index("--effort") + 1] == effort
         assert run.meta["reasoning_effort"] == effort
@@ -239,7 +245,9 @@ def test_three_repairs_resume_the_same_thread(claude):
     prior = first.dir
     for number in range(3):
         with ec.session(rw, f"repair-{number}", timeout=10, resumes=prior) as run:
-            result = ec._run_codex(run, pkg, f"repair {number}", resume=ec._session_id(prior))
+            result = ec._run_codex(
+                run, pkg, f"repair {number}", resume=ec._session_id(prior)
+            )
             assert result.returncode == 0, result.stderr
         prior = run.dir
     assert ec._session_id(prior) == sid
@@ -349,7 +357,7 @@ def test_claude_arm_attaches_student_feedback(monkeypatch, tmp_path):
     run/student_feedback.json. The loop is what attaches it to the signal.
     """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    import evolve_ondella as eo
+    import reproduce_loop as eo
 
     monkeypatch.setenv("SWE_RETUNE_AGENT", "claude")
     signal = {
@@ -396,9 +404,7 @@ def test_claude_usage_read_from_the_result_object(claude, tmp_path):
     assert u["cache_read_input_tokens"] == 928959
 
 
-@pytest.mark.parametrize(
-    "body", ["", "not json", "[]", json.dumps({"type": "other"})]
-)
+@pytest.mark.parametrize("body", ["", "not json", "[]", json.dumps({"type": "other"})])
 def test_claude_usage_survives_an_unusable_stream(claude, tmp_path, body):
     """A session that already ran must not fail over its own accounting."""
     sd = type("SD", (), {"stdout": tmp_path / "stdout.txt"})()

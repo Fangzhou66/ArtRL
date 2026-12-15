@@ -93,7 +93,9 @@ class SpendMeter:
             "stamp": time.strftime("%Y%m%d-%H%M%SZ", time.gmtime()),
             **{f"{k}_tokens": v for k, v in self.tokens.items()},
             "meter_usd": round(self._usd(self.tokens), 4),
-            "billed_usd": None if self.billed_usd is None else round(self.billed_usd, 4),
+            "billed_usd": None
+            if self.billed_usd is None
+            else round(self.billed_usd, 4),
             "spent_usd": round(self.spent_usd, 4),
             "budget_usd": self.budget_usd,
             "exhausted": self.exhausted.is_set(),
@@ -104,13 +106,17 @@ class SpendMeter:
         if not force and now - self._last_write < 60:
             return
         self._last_write = now
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(self.state()) + "\n")
 
     def reserve(self, **tokens: int) -> bool:
         """Count ``tokens``; False (and nothing counted) when that would cross the budget."""
         with self._lock:
-            if self.exhausted.is_set() or self.spent_usd + self._usd(tokens) > self.budget_usd:
+            if (
+                self.exhausted.is_set()
+                or self.spent_usd + self._usd(tokens) > self.budget_usd
+            ):
                 self.exhausted.set()
                 self._write(force=True)
                 return False
@@ -174,7 +180,9 @@ class TinkerGenerateFn:
         session = routing_session_id or request_id
         cached = min(self._prefix.get(session, 0), len(prompt_token_ids))
         if not self.meter.reserve(
-            prefill=len(prompt_token_ids) - cached, cached_prefill=cached, sample=max_tokens
+            prefill=len(prompt_token_ids) - cached,
+            cached_prefill=cached,
+            sample=max_tokens,
         ):
             await asyncio.Event().wait()  # cancelled by the driver
         params = tinker.SamplingParams(

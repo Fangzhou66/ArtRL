@@ -10,12 +10,10 @@ import json
 import time
 
 import pytest
+from evolve import reproduce_loop as od
+from evolve.rewrite_admission import admission_is_open
 
 from tmax import layout
-from evolve import evolve_ondella as od
-from evolve.rewrite_admission import (
-    admission_is_open,
-)
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,7 @@
 # Run TerminalWorld + TMax RL
 
 Use this entry point for Qwen3.5-9B training, Terminal-Bench 2.1 (TB 2.1) evaluation, and the Codex
-evolution loop on a provisioned Linux B300 host with systemd user services.
+evolution loop on a provisioned Linux GPU host (detached process groups by default; no `systemd` or `sudo` required).
 The example reserves six GPUs: two for training, three for rollouts, and one
 for evaluation. It starts two evolution workers.
 
@@ -32,8 +32,9 @@ bash tmax/runbook/start.sh /absolute/path/run.env
 
 The first command records a launch manifest and creates a dry-run directory;
 it starts no trainer, evaluation, or evolution process. The second starts the
-trainer and evolution as systemd user services, so closing the terminal does
-not stop them. It refuses to replace services already running for that root.
+trainer and evolution as detached process groups (`TRL_USE_SYSTEMD=1` optionally
+uses systemd user services), so closing the terminal does
+not stop them. It refuses to replace processes already running for that root.
 
 TB evaluation is explicitly **89 tasks, 5 attempts per task, every 20 steps**.
 The bare `launch_9b.sh` recipe disables evaluation by default; use this entry
@@ -167,9 +168,13 @@ Under the configured experiment root:
 | Evolution log and decisions | `evolution/loop.log`, `evolution/ledger.jsonl` |
 | Data versions | `data/mix/history/` |
 
-With the run config loaded, inspect or stop the two services:
+With the run config loaded, inspect logs or stop the two background processes:
 
 ```bash
+# Stop detached trainer and evolve loop:
+kill -- -"$(cat "$TRL_BASE/trainer/train.pid")" 2>/dev/null || true
+bash evolve/restart_evolve.sh --stop
+# Or if launched with TRL_USE_SYSTEMD=1:
 . tmax/runbook/unit_name.sh; S=$(art_rl_unit_suffix "$TRL_BASE")
 systemctl --user status "train-$S" "evolve-$S"
 systemctl --user stop "train-$S" "evolve-$S"

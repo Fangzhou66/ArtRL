@@ -73,10 +73,11 @@ line per version it picked up.
 `TRL_BASE`, `SYNTH_ENV_FILE` and the three `TT_DAYTONA_*` fleet defaults
 exported, as the runbook shows (`evolve/evolve_env.sh` sets the rest; explicit
 recipe flags win). It
-runs the loop as a systemd user unit named `evolve-<root basename>-<8-hex path hash>` (printed at start), logs to
-`<root>/evolution/loop.log`, and snapshots the unit's environment to
-`<root>/evolution/loop.env`, which is where to confirm every switch below after
-launch. `systemctl --user stop <that unit>` stops the loop; training
+runs the loop as a detached process group by default (set `TRL_USE_SYSTEMD=1`
+for a systemd user unit named `evolve-<root basename>-<8-hex path hash>`), logs to
+`<root>/evolution/loop.log`, snapshots the environment to
+`<root>/evolution/loop.env`, and records the PID in `<root>/evolution/loop.pid`.
+`bash evolve/restart_evolve.sh --stop` (or `systemctl --user stop <that unit>` under systemd) stops the loop; training
 continues and signals accumulate until the loop is started again.
 
 The loop needs `codex` and `jq` under `<root>/bin/`, `DAYTONA_API_KEY` (same
@@ -181,7 +182,7 @@ found it mixed), the signal is closed as `resolved`; when that group signals
 too, the newer signal supersedes it. Without rollout records
 (`SWE_ROLLOUT_RECORDS=0`) only the revision and newer signals close it.
 
-`evolve_ondella.py --once --dry --limit 1` with the same environment runs one
+`reproduce_loop.py --once --dry --limit 1` with the same environment runs one
 round that handles and publishes nothing,
 and is the check that the paths, the key and the model all resolve before the
 unit is started.

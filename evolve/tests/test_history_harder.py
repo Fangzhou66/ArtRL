@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import evolve_ondella as eo  # noqa: E402
+import reproduce_loop as eo  # noqa: E402
 import rewriter_v2new as v2  # noqa: E402
 import test_history_outcome_only as oo  # noqa: E402
 
@@ -43,9 +43,18 @@ def _stage(tmp_path, name, job):
 
 
 def _prompt(monkeypatch, now, job):
-    monkeypatch.setattr(v2.ts, "size_of", lambda *a, **k: {"solution_lines": 10, "verifier_asserts": 5})
-    return v2._job_prompt(now, {"solve_sh": "", "test_state_py": ""}, job, 12, 12, 600,
-                          {"test_state_py": "tests/test_outputs.py", "solve_sh": "solution/solve.sh"})
+    monkeypatch.setattr(
+        v2.ts, "size_of", lambda *a, **k: {"solution_lines": 10, "verifier_asserts": 5}
+    )
+    return v2._job_prompt(
+        now,
+        {"solve_sh": "", "test_state_py": ""},
+        job,
+        12,
+        12,
+        600,
+        {"test_state_py": "tests/test_outputs.py", "solve_sh": "solution/solve.sh"},
+    )
 
 
 def _reference(tmp_path, monkeypatch, job, **env):
@@ -78,10 +87,15 @@ def test_off_is_unchanged(tmp_path, monkeypatch):
         _clean(monkeypatch, EVOLVE_HISTORY_HARDER="0")
         now = _stage(tmp_path, f"zero-{job}", job)
         assert oo._tree(now.traces) == tree and _prompt(monkeypatch, now, job) == prompt
-        nh_tree, nh_prompt = _reference(tmp_path, monkeypatch, job, EVOLVE_NO_HISTORY="1")
+        nh_tree, nh_prompt = _reference(
+            tmp_path, monkeypatch, job, EVOLVE_NO_HISTORY="1"
+        )
         _clean(monkeypatch, EVOLVE_NO_HISTORY="1", EVOLVE_HISTORY_HARDER="0")
         now = _stage(tmp_path, f"zero-nh-{job}", job)
-        assert oo._tree(now.traces) == nh_tree and _prompt(monkeypatch, now, job) == nh_prompt
+        assert (
+            oo._tree(now.traces) == nh_tree
+            and _prompt(monkeypatch, now, job) == nh_prompt
+        )
         assert not eo.history_harder() and eo.no_history(job)
 
 
@@ -101,11 +115,16 @@ def test_both_on_harder_gets_the_full_history(tmp_path, monkeypatch):
     assert eo._previous_rewrites(task, False, "harder") == ["a", "b"]
     (tmp_path / "r0").mkdir()
     (tmp_path / "r0" / "instruction.md").write_text("old instruction")
-    assert _feedback(task, "harder")["previous_revision"] == {"rev": 0, "instruction": "old instruction"}
+    assert _feedback(task, "harder")["previous_revision"] == {
+        "rev": 0,
+        "instruction": "old instruction",
+    }
 
 
 def test_both_on_easier_stays_without_history(tmp_path, monkeypatch):
-    nh_tree, nh_prompt = _reference(tmp_path, monkeypatch, "easier", EVOLVE_NO_HISTORY="1")
+    nh_tree, nh_prompt = _reference(
+        tmp_path, monkeypatch, "easier", EVOLVE_NO_HISTORY="1"
+    )
     assert nh_tree == {}
     _clean(monkeypatch, EVOLVE_NO_HISTORY="1", EVOLVE_HISTORY_HARDER="1")
     now = _stage(tmp_path, "both", "easier")
@@ -116,7 +135,9 @@ def test_both_on_easier_stays_without_history(tmp_path, monkeypatch):
     monkeypatch.setenv("EVOLVE_REWRITE_CONTEXT", "1")
     assert not eo._stage_context_enabled("easier") and not eo._stage_context_enabled()
     assert eo._previous_rewrites(_Task(tmp_path), False, "easier") == []
-    assert eo._previous_rewrites(_Task(tmp_path), False) == []  # no job: the plain switch
+    assert (
+        eo._previous_rewrites(_Task(tmp_path), False) == []
+    )  # no job: the plain switch
 
 
 def test_without_no_history_is_a_noop_with_one_warning(tmp_path, monkeypatch, caplog):
@@ -133,13 +154,18 @@ def test_without_no_history_is_a_noop_with_one_warning(tmp_path, monkeypatch, ca
 
 def test_with_outcome_only_is_refused(tmp_path, monkeypatch):
     for env in ({}, {"EVOLVE_NO_HISTORY": "1"}):
-        _clean(monkeypatch, EVOLVE_HISTORY_HARDER="1", EVOLVE_HISTORY_OUTCOME_ONLY="1", **env)
+        _clean(
+            monkeypatch,
+            EVOLVE_HISTORY_HARDER="1",
+            EVOLVE_HISTORY_OUTCOME_ONLY="1",
+            **env,
+        )
         with pytest.raises(ValueError, match="cannot be combined"):
             eo.check_history_flags()
         with pytest.raises(ValueError, match="cannot be combined"):
             eo.history_harder()
     # At startup: main() checks before it touches the root, the lock or the log.
-    monkeypatch.setattr(sys, "argv", ["evolve_ondella", "--once"])
+    monkeypatch.setattr(sys, "argv", ["reproduce_loop", "--once"])
     with pytest.raises(ValueError, match="EVOLVE_HISTORY_OUTCOME_ONLY"):
         eo.main()
 
@@ -148,13 +174,27 @@ def test_every_history_writer_is_gated_on_the_job():
     # Each writer of earlier-rewrite information in the staging step sits behind a job-aware gate.
     src = inspect.getsource(eo._stage_earlier_rewrites)
     lines = src.splitlines()
-    for writer in ("_write_history(", "_write_record(", "_write_horizon(", "_stage_rewrite_context("):
-        i = next(n for n, line in enumerate(lines) if writer in line and "def " not in line)
+    for writer in (
+        "_write_history(",
+        "_write_record(",
+        "_write_horizon(",
+        "_stage_rewrite_context(",
+    ):
+        i = next(
+            n for n, line in enumerate(lines) if writer in line and "def " not in line
+        )
         gate = lines[i] + lines[i - 1]
-        assert "no_history(job)" in gate or "_stage_context_enabled(job)" in gate, writer
+        assert (
+            "no_history(job)" in gate or "_stage_context_enabled(job)" in gate
+        ), writer
     # Outside the staging step only the whole-run outcome-only switch reads no_history() without a job.
-    whole = Path(eo.__file__).read_text()
-    bare = [line for line in whole.splitlines() if "no_history()" in line and '"""' not in line
-            and not line.lstrip().startswith(("EVOLVE_", "history,", "earlier"))]
+    whole_lines = Path(eo.__file__).read_text().splitlines()
+    bare = [
+        "\n".join(whole_lines[idx : idx + 2])
+        for idx, line in enumerate(whole_lines)
+        if "no_history()" in line
+        and '"""' not in line
+        and not line.lstrip().startswith(("EVOLVE_", "history,", "earlier"))
+    ]
     assert len(bare) == 1 and "outcome-only is whole-run" in bare[0], bare
     assert "ec.no_history_for(job)" in inspect.getsource(v2._fallback)

@@ -34,6 +34,8 @@ from torchtitan.components.optimizer import default_adamw, OptimizersContainer
 from torchtitan.config import DebugConfig
 
 from torchtitan.distributed.activation_checkpoint import SelectiveAC
+from torchtitan.tools.logging import logger
+
 from backbone.torchtitan.rl.actors.generator import VLLMCudagraphConfig
 from backbone.torchtitan.rl.components.training_sample_builder import (
     TrainingSampleBuilder,
@@ -44,17 +46,16 @@ from backbone.torchtitan.rl.controller import (
     ValidationConfig,
 )
 from backbone.torchtitan.rl.eval_trace_recorder import ValidationTraceRecorder
-from backbone.torchtitan.rl.validation_stream import ValidationStreamConfig
 from backbone.torchtitan.rl.examples.swe_r2e.config_registry import (
     _CKPT_DIR,
     _qwen3_rl_model_registry,
     _set_max_seq_len,
     rl_grpo_qwen3_5_9b_swe_r2e as _swe_9b,
 )
+from backbone.torchtitan.rl.losses import DPPOLoss, GRPOLoss, ScoreCenteringLoss
+from backbone.torchtitan.rl.validation_stream import ValidationStreamConfig
 from backbone.torchtitan.tmax.data import TMaxDataset
 from backbone.torchtitan.tmax.rollouter import TMaxRollouter
-from backbone.torchtitan.rl.losses import DPPOLoss, GRPOLoss, ScoreCenteringLoss
-from torchtitan.tools.logging import logger
 
 # tmax JSONL path, supplied by the launcher (PROMPT_DATA -> SWE_PROMPT_DATA).
 # Empty by default; TMaxDataset raises a clear error if it is not set.
@@ -288,9 +289,7 @@ def _tmax_rollouter(*, validation_from_caller: bool = False) -> TMaxRollouter.Co
         # Training counterpart, off unless TMAX_GRADE_UNSUBMITTED_TRAIN=1: a
         # training rollout that ends without submitting scores its verifier
         # verdict instead of 0; a context-wall-truncated last turn is not trained.
-        grade_unsubmitted=(
-            os.environ.get("TMAX_GRADE_UNSUBMITTED_TRAIN", "0") == "1"
-        ),
+        grade_unsubmitted=(os.environ.get("TMAX_GRADE_UNSUBMITTED_TRAIN", "0") == "1"),
         # Validation shows no terminus context warning or status line: it grades
         # unsubmitted trials, so the wall no longer costs a 0, and the notice makes
         # many trials wrap up early with much of the context left. Training keeps
@@ -298,24 +297,6 @@ def _tmax_rollouter(*, validation_from_caller: bool = False) -> TMaxRollouter.Co
         eval_context_notice=os.environ.get("SWE_EVAL_CONTEXT_NOTICE", "0") == "1",
         eval_grade_unsubmitted=(
             os.environ.get("SWE_EVAL_GRADE_UNSUBMITTED", "1") == "1"
-        ),
-        # MiMo-style in-group length penalty on solves (TMaxRollouter.Config.
-        # length_penalty*), off unless SWE_LENGTH_PENALTY=1. Defaults are MiMo's
-        # general recipe. Nothing in the binary reward prefers a short solve, so
-        # without it solving trajectories keep growing toward the context wall.
-        length_penalty=os.environ.get("SWE_LENGTH_PENALTY", "0") == "1",
-        length_penalty_max=float(os.environ.get("SWE_LENGTH_PENALTY_MAX", "0.1")),
-        length_penalty_deadzone=float(
-            os.environ.get("SWE_LENGTH_PENALTY_DEADZONE", "0.3")
-        ),
-        length_penalty_saturate=float(
-            os.environ.get("SWE_LENGTH_PENALTY_SATURATE", "1.0")
-        ),
-        length_penalty_exponent=float(
-            os.environ.get("SWE_LENGTH_PENALTY_EXPONENT", "1.5")
-        ),
-        length_penalty_min_pass_rate=float(
-            os.environ.get("SWE_LENGTH_PENALTY_MIN_PASS_RATE", "0.5")
         ),
     )
 
@@ -498,48 +479,6 @@ def rl_grpo_qwen3_5_9b_tmax(
     """
     config = _swe_9b()
     config.rollouter = _tmax_rollouter(validation_from_caller=validation_from_caller)
-    from tmax.policy_canary import PolicyCanaryConfig
-
-    canary = PolicyCanaryConfig.from_env()
-    if canary.group_size:
-        from backbone.torchtitan.tmax.policy_canary_controller import (
-            PolicyCanaryController,
-        )
-
-        # Wrap before the recipe overrides: Controller.Config.__post_init__ mutates
-        # nested trainer settings and would otherwise change a completed recipe.
-        config = PolicyCanaryController.Config(
-            **{
-                field.name: getattr(config, field.name)
-                for field in dataclasses.fields(config)
-            },
-            policy_canary=canary,
-            policy_canary_root=os.environ.get("TRL_BASE", ""),
-        )
-    from backbone.torchtitan.tmax.student_try import StudentTryConfig
-
-    student_try = StudentTryConfig.from_env()
-    if student_try.enabled:
-        if canary.group_size:
-            raise ValueError(
-                "SWE_STUDENT_TRY=1 runs alone: not with SWE_POLICY_CANARY_K"
-            )
-        from backbone.torchtitan.tmax.student_try_controller import (
-            StudentTryController,
-        )
-
-        # Wrapped before the recipe overrides, as the canary is.
-        config = StudentTryController.Config(
-            **{
-                field.name: getattr(config, field.name)
-                for field in dataclasses.fields(config)
-            },
-            student_try=student_try,
-            # R in the interface: the run's evolution root. A stream job has no
-            # TRL_BASE and names it with SWE_STUDENT_TRY_ROOT.
-            student_try_root=os.environ.get("SWE_STUDENT_TRY_ROOT")
-            or os.environ.get("TRL_BASE", ""),
-        )
     assert config.model_spec is not None
     _set_max_seq_len(config.model_spec, _tmax_context())
     # Interleaved thinking: keep each turn's <think> in later prompts (the tmax
@@ -809,8 +748,7 @@ def rl_grpo_qwen3_5_9b_tmax(
         # SWE_CPU_STAGED_WEIGHT_PULL=1: pull into CPU, then copy to GPU. Needed when
         # several single-GPU generators share a host (SWE_PACK_GENERATORS): the
         # installed monarch picks the wrong NIC for their GPU memory.
-        cpu_staged_weight_pull=os.environ.get("SWE_CPU_STAGED_WEIGHT_PULL", "0")
-        == "1",
+        cpu_staged_weight_pull=os.environ.get("SWE_CPU_STAGED_WEIGHT_PULL", "0") == "1",
     )
     # 32 chunks keeps per-chunk fp32 lm_head logits ~1.2 GiB at seq_len 65536
     # (16 chunks -> ~2.3 GiB, an OOM risk); 65536 % 32 == 0 for the chunk split.
@@ -833,7 +771,8 @@ def rl_grpo_qwen3_5_9b_tmax(
         checkpoint=dataclasses.replace(
             config.trainer.checkpoint,
             interval=int(os.environ.get("SWE_CKPT_INTERVAL", "20")),
-            enable_first_step_checkpoint=os.environ.get("SWE_CKPT_FIRST_STEP", "0") == "1",
+            enable_first_step_checkpoint=os.environ.get("SWE_CKPT_FIRST_STEP", "0")
+            == "1",
             initial_load_path=os.environ.get("SWE_INITIAL_DCP_CHECKPOINT")
             or config.trainer.checkpoint.initial_load_path,
             initial_load_in_hf=False
@@ -887,7 +826,9 @@ def rl_grpo_qwen3_5_9b_tmax(
     )
     # SWE_CKPT_KEEP_EVERY=N keeps every N-th step's checkpoint for good, on top of
     # the SWE_CKPT_KEEP rolling resume copies (0 = off).
-    config.trainer.checkpoint_keep_every = int(os.environ.get("SWE_CKPT_KEEP_EVERY", "0"))
+    config.trainer.checkpoint_keep_every = int(
+        os.environ.get("SWE_CKPT_KEEP_EVERY", "0")
+    )
     # SWE_SKIP_ZERO_GRAD_STEP=1: no optimizer step at grad norm exactly 0.0 (AdamW
     # otherwise keeps moving the weights on zero-advantage steps).
     config.trainer.skip_zero_grad_step = (

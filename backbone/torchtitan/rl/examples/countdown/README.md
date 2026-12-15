@@ -190,3 +190,30 @@ The [report](report.py) joins `trainer/training_lineage/samples.jsonl` with
 `events.jsonl` by sample revision and uses occurrence IDs to match selected
 groups to trained groups, excluding prefetches. Proposed changes are in
 `author/ledger.jsonl` and publications in `author/publish.jsonl`.
+## Other entry points
+
+**Pipeline check (about 8 minutes).** `smoke.sh` trains one arm for 25 steps
+on the 4-number pool and, for ART-RL, fails if no rewritten group reached an
+optimizer step. Its 32-problem validation sets are a plumbing check, not a
+comparison.
+
+```bash
+D=backbone/torchtitan/rl/examples/countdown
+OUT="$HOME/experiments/countdown-smoke-$(date +%s)"
+RL_GPUS=0,1 "$D/smoke.sh" "$OUT/art" artrl
+```
+
+**Custom runs.** `prepare.py` builds roots and `run.sh` runs one arm on one
+root with any author: `--author trace` (the demo), `calibrated`, `codex`,
+`claude` (the low-level default) or `rule` (local, no model). The `CD_*`
+knobs are listed in [`config_registry.py`](config_registry.py).
+
+```bash
+D=backbone/torchtitan/rl/examples/countdown
+OUT="$HOME/experiments/countdown-long-$(date +%s)"
+export CD_STEPS=600 CD_PROMPTS=32 CD_SEED=42 CD_VAL_INTERVAL=50 CD_VAL_K=4
+python -m backbone.torchtitan.rl.examples.countdown.prepare "$OUT/fixed" "$OUT/art" --val4 256 --val5 256
+RL_GPUS=0,1 "$D/run.sh" "$OUT/fixed" fixed
+RL_GPUS=0,1 CD_TRAIN_FEEDBACK=1 "$D/run.sh" "$OUT/art" artrl --author trace --batch 8 --parallel 4
+python -m backbone.torchtitan.rl.examples.countdown.report "$OUT/fixed" "$OUT/art"
+```

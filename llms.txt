@@ -33,7 +33,7 @@ requires `DAYTONA_API_KEY` and a rewriter model.
 
 - `art_rl/`: unified torch-free `art-rl` CLI (`cli.py`).
 - [evolve/README.md](evolve/README.md): the rewrite loop (`evolve/run_loop.py`, with legacy alias
-  `evolve/evolve_ondella.py`) and task-package utilities.
+  `evolve/reproduce_loop.py`) and task-package utilities.
 - [tmax/README.md](tmax/README.md): the task environment, recipes, knobs, grading, and metrics.
 - [harness/README.md](harness/README.md): sandboxes, agent loops, and the shared generation
   contract (`harness.generation`).
@@ -43,8 +43,8 @@ requires `DAYTONA_API_KEY` and a rewriter model.
 
 ## Running something
 
-- [examples/math_tinker_free/README.md](examples/math_tinker_free/README.md): ART-RL on math
-  for $0 on Tinker's free tier, with only `TINKER_API_KEY` (`uv pip install -e ".[math]"`).
+- [examples/swe_tinker_free/README.md](examples/swe_tinker_free/README.md): ART-RL on SWE-bench_Pro
+  for $0 on Tinker's free tier with `TINKER_API_KEY` + OpenDaytona (`uv pip install -e ".[swe]"`).
 - [tmax/EVOLVE_QUICKSTART.md](tmax/EVOLVE_QUICKSTART.md): a run with the loop, start to finish.
 - [tmax/runbook/REPRO_9B.md](tmax/runbook/REPRO_9B.md): reproducing the 9B ART-RL
   recipe with a pinned seed snapshot or a prepared mix.

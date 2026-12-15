@@ -8,7 +8,7 @@
 # The evolve loop's environment for one experiment root, shared by
 # restart_evolve.sh (the unit) and a foreground dev round. Source it with
 # TRL_PROFILE, TRL_BASE and SYNTH_ENV_FILE set (TRL_VENV too, unless the profile
-# names it); it exports everything evolve_ondella.py reads and leaves PY, TT,
+# names it); it exports everything reproduce_loop.py reads and leaves PY, TT,
 # EVO, UNIT and LOG set for the caller.
 #
 #   TRL_PROFILE=example TRL_BASE=<root> SYNTH_ENV_FILE=<env file> TT_DAYTONA_CPU=1 \
@@ -59,7 +59,8 @@ if [ "$EVOLVE_WORK_ROOT" = none ]; then unset EVOLVE_WORK_ROOT; else export EVOL
 # a ChatGPT account (EVOLVE_CODEX_ACCOUNT_HOME, the directory holding its
 # auth.json), or Claude Code on its own login with the refusal route off.
 # shellcheck disable=SC1090
-. ~/.config/daytona/env
+[ -f "$HOME/.config/daytona/env" ] && . "$HOME/.config/daytona/env"
+: "${DAYTONA_API_KEY:?set DAYTONA_API_KEY or configure ~/.config/daytona/env}"
 if [ "${SWE_RETUNE_AGENT:-codex}" != claude ] && [ -n "${EVOLVE_CODEX_ACCOUNT_HOME:-}" ]; then
   [ -f "$EVOLVE_CODEX_ACCOUNT_HOME/auth.json" ] || { echo "[env] no auth.json in EVOLVE_CODEX_ACCOUNT_HOME=$EVOLVE_CODEX_ACCOUNT_HOME (run codex login)" >&2; return 2 2>/dev/null || exit 2; }
   export EVOLVE_CODEX_ACCOUNT_HOME

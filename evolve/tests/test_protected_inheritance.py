@@ -24,8 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import evolve_codex as ec
-import evolve_ondella as od
 import pack_to_dataset as pack
+import reproduce_loop as od
 import test_evolve_lineage as tl
 from tmax import layout
 
@@ -209,9 +209,7 @@ def _round(tmp_path, monkeypatch, *, parent_tmax: dict, package_file: dict | Non
     tl._signal(root)
     graded = {}
 
-    def fake_process_one(
-        rewrite, signal, *, job, seed_dir, resources=None
-    ):
+    def fake_process_one(rewrite, signal, *, job, seed_dir, resources=None):
         (rewrite.package / "instruction.md").write_text("harder\n")
         if package_file is not None:
             (rewrite.package / "tests" / "protected_paths.json").write_text(

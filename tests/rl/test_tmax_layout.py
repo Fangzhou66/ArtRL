@@ -48,7 +48,7 @@ def test_signal_id_is_run_then_safe_task_and_group() -> None:
 def test_attempts_preserve_prior_traces_and_do_not_reuse_closed_signals(
     monkeypatch, tmp_path
 ):
-    from evolve import evolve_ondella as od
+    from evolve import reproduce_loop as od
 
     root = layout.Root(tmp_path)
     stable = root.run("training")

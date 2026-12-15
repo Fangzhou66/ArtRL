@@ -45,11 +45,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import derive_sizing as ds
-import task_package as ev
-import llm_client as llm
-
 import dark_paths
+
+import derive_sizing as ds
+import llm_client as llm
+import task_package as ev
 import task_size as ts
 import verifier_literals as vl
 from rewrite_deadline import RewriteDeadline, RewriteDeadlineExceeded
@@ -250,9 +250,7 @@ def _run_probe(cmd: list[str], timeout: float, cancel: threading.Event | None):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if cancel.is_set():
         return None
-    p = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-    )
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     give_up = time.monotonic() + timeout
     try:
         while True:
@@ -477,8 +475,14 @@ class EarlyProbes:
     rather than left to run out their timeout.
     """
 
-    def __init__(self, work: Path, orig: dict, floor: dict | None,
-                 pretest_file: Path | None, deadline: RewriteDeadline | None):
+    def __init__(
+        self,
+        work: Path,
+        orig: dict,
+        floor: dict | None,
+        pretest_file: Path | None,
+        deadline: RewriteDeadline | None,
+    ):
         self.work, self.orig, self.floor = work, orig, floor
         self.pretest_file, self.deadline = pretest_file, deadline
         self.started = False
@@ -523,14 +527,21 @@ class EarlyProbes:
         self._valid = self.started = True
         log.info("early Daytona probes started for %s", self.work)
 
-    def _run(self, start: str, box: dict | None, dark: list[str],
-             cancel: threading.Event):
-        pair = _probe_pair(self.work, box, dark, self.pretest_file, self.deadline,
-                           cancel)
+    def _run(
+        self, start: str, box: dict | None, dark: list[str], cancel: threading.Event
+    ):
+        pair = _probe_pair(
+            self.work, box, dark, self.pretest_file, self.deadline, cancel
+        )
         return start, _probe_inputs_digest(self.work, self.pretest_file), pair
 
-    def take(self, work: Path, resources: dict | None, dark: list[str],
-             pretest_file: Path | None):
+    def take(
+        self,
+        work: Path,
+        resources: dict | None,
+        dark: list[str],
+        pretest_file: Path | None,
+    ):
         """The early (oracle, null) verdicts if they answer for exactly these
         inputs, else None. Used at most once."""
         future, valid = self._future, self._valid
@@ -606,9 +617,7 @@ def revalidate(
     still needs. Judged before/after, so an SWE test.sh that always references
     repo internals is not mistaken for a fresh dark path."""
     if deadline is not None:
-        deadline.timeout(
-            "final validation", 1, reserve_final_validation=False
-        )
+        deadline.timeout("final validation", 1, reserve_final_validation=False)
     if _instruction_only(task, orig, changed):
         if not task["instruction"].strip():
             return {"ok": False, "stage": "empty", "why": "instruction emptied"}
@@ -647,9 +656,7 @@ def revalidate(
     dark = new_dark_paths(work, task, orig) if orig is not None else []
     # Static, so it costs nothing to ask before the probe; reported with
     # whichever failure comes first, so one repair round sees everything.
-    names = (
-        new_dark_literals(work, task, baseline or ()) if orig is not None else []
-    )
+    names = new_dark_literals(work, task, baseline or ()) if orig is not None else []
     # One rung above the seed, by the size rule task_size.py documents;
     # the agent's own check applies it first, this is the backstop. A seed
     # with no reference solution has no length to count a rung from.
@@ -696,8 +703,7 @@ def revalidate(
             "stage": dv.get("stage", "daytona"),
             "why": str(
                 dv.get("why")
-                or f"reward={dv.get('reward')} "
-                f"solve_exit={dv.get('solve_exit')}"
+                or f"reward={dv.get('reward')} " f"solve_exit={dv.get('solve_exit')}"
             )[:200]
             + also,
             "literals": names,
@@ -1140,9 +1146,7 @@ def process_one(
         _route_safeguard_row(ec, rec, signal, rewrite)
         rec["rewrite_budget_sec"] = deadline.budget_sec
         rec["rewrite_deadline_at"] = deadline.expires_at
-        rec["final_validation_reserve_sec"] = (
-            deadline.final_validation_reserve_sec
-        )
+        rec["final_validation_reserve_sec"] = deadline.final_validation_reserve_sec
         task = ev.load(work)
         # A task with no reference solution runs in either direction: the
         # rewrite writes its solution/solve.sh first (told so in its prompt)
@@ -1238,7 +1242,9 @@ def process_one(
                 if str(e).startswith("BLOCKED: invalid_signal:"):
                     rec["route"] = rec["action"] = "invalid_signal"
                     return _done(
-                        rec, "kept", stage="invalid_signal",
+                        rec,
+                        "kept",
+                        stage="invalid_signal",
                         reason=getattr(e, "report", str(e)),
                     )
                 return _done(rec, "kept", stage="agent", reason=str(e))
@@ -1265,10 +1271,6 @@ def process_one(
             rec["agent_validated"] = new.get("_agent_validated")
             if new.get("_harder_expected"):
                 rec["harder_expected"] = new["_harder_expected"]
-            if new.get("_harder_work"):
-                rec["harder_work"] = new["_harder_work"]
-            if new.get("_help_check"):
-                rec["help_check"] = new["_help_check"]
 
         _record_agent_diagnostics(rec, new)
         if new.get("_repair"):

@@ -45,11 +45,17 @@ tinker = [
     "aiohttp",
     "renderers @ git+https://github.com/PrimeIntellect-ai/renderers.git@2a7e77eb14dd2a1b26bafce580d17934d374faa2",
 ]
-# examples/math_tinker_free: the Tinker backbone plus Inkling's chat format and a math-answer checker.
+# examples/math_tinker_free & examples/sokoban_tinker: Tinker cloud RL + Inkling's chat format + math checker.
 math = [
     "art-rl[tinker]",
     "tml-renderers",
     "math-verify",
+]
+# examples/swe_tinker_free: Tinker cloud RL + Inkling's chat format + OpenDaytona SWE sandboxes.
+swe = [
+    "art-rl[tinker]",
+    "tml-renderers",
+    "daytona>=0.203.0,<1.0",
 ]
 dev = [
     "pre-commit",
@@ -86,7 +92,7 @@ torchtitan = "backbone/torchtitan/core/torchtitan"
 
 [tool.setuptools.packages.find]
 where = [".", "backbone/torchtitan/core"]
-include = ["art_rl*", "backbone*", "harness*", "tmax*", "torchtitan*"]
+include = ["art_rl*", "backbone*", "evolve*", "harness*", "tmax*", "torchtitan*"]
 exclude = ["backbone.torchtitan.core*"]
 
 [tool.pytest.ini_options]
