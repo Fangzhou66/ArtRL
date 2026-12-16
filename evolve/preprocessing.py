@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pack_to_dataset as pack
-from recorded_solution import ACTION_PATH, parse_actions, SHELL_PATH
+from recorded_solution import ACTION_PATH, parse_actions, REPLAY_TRIALS, SHELL_PATH
 
 
 def encoded(value):
@@ -294,6 +294,10 @@ def prepare_source(source, files, stage, checkpoints, log):
 
         verify_and_extract(files["data/tasks.tar"]["path"], metadata, home)
         for record in metadata:
+            if record.get("replay_rewards") != [1] * REPLAY_TRIALS:
+                raise ValueError(
+                    "local snapshot lacks three passing replays. Run python -m preparation again"
+                )
             task = home / "tasks" / record["task_id"]
             if (task / "solution").exists() or not record.get("solution"):
                 raise ValueError("local snapshots require a row-only solution")

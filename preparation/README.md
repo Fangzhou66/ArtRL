@@ -3,8 +3,9 @@
 This pipeline turns raw Harbor packages into a private, verified seed mix.
 The verifier first runs on three fresh, untouched workspaces. If any
 passes, the task is excluded before any model call. Your model then audits
-task quality and solves approved tasks in instrumented containers. The last
-step before packaging removes instructions that overlap evaluation data.
+task quality and solves approved tasks in instrumented containers. Each
+recorded solution must then pass three consecutive fresh-container replays.
+Finally, the pipeline removes instructions that overlap evaluation data.
 The original training subset and reference answers are not distributed.
 
 ## Run from the repository root
@@ -110,20 +111,27 @@ the following steps for each uncached task.
    Reject blocked tasks before calling the solver.
 3. **Generate and grade the reference solution.** Record terminal actions
    while the model works. Upload the tests after submission and grade the
-   result in the same sandbox. Stop at the first full reward. The recorded
-   solution is saved for evolution. Preparation does not replay it.
-4. **Decontaminate the verified pool.** After all tasks have been processed,
+   result in the same sandbox. Stop at the first full reward and size the
+   training sandbox from the live attempts.
+4. **Replay the same solution three times.** Each replay starts a fresh
+   container at the final training allocation and plays the recorded
+   keystrokes and waits without calling the model. All three must score 1.
+   The original solve does not count. A failing grade, missed action deadline
+   or resource ceiling rejects the task immediately. Infrastructure retries
+   restart the streak at zero and keep the allocation fixed.
+5. **Decontaminate the verified pool.** After all tasks have been processed,
    check every verified instruction against the held-out instructions.
    Only survivors enter the paired Parquet and tar files.
 
 The default is three solution attempts of up to 64 turns each. Set
 `--attempts` and `--turns` to change the solver budgets. These options leave
-the three empty trials unchanged. Each transient API request gets up to
-three tries. Empty trials and solution generation have independent sandbox
-retry budgets (`--retries`, default two per phase). A failed solution costs
-one attempt. Solver retries do not repeat the empty trials or audit.
+the three empty trials and three successful replays unchanged. Each transient
+API request gets up to three tries. Empty trials, solution generation and
+replay have independent sandbox retry budgets (`--retries`, default two per
+phase). A failed solution costs one attempt. Solver retries do not repeat
+the empty trials or audit.
 
-Each phase starts at 1 CPU, 1 GiB of memory and a 1 GiB disk budget.
+Empty trials and solving start at 1 CPU, 1 GiB of memory and a 1 GiB disk budget.
 Tasks declaring 8 GiB of memory start at 4 CPUs, 8 GiB of memory and
 10 GiB of disk. An OOM or a measured peak reaching 98% of the memory or
 disk budget triggers a fresh run at that larger size. Discard the capped
@@ -137,7 +145,7 @@ starts before the agent's first action and continues through grading in the
 same container. In each entry of `rollout_measurements`, unsuffixed readings
 are taken just before grading. Fields ending in `_full` also cover grading.
 If there was no submission, both sets use the final reading and reward is
-null. Empty trials and infrastructure failures supply no allocation inputs.
+null. Only uncapped live solution attempts contribute to sizing.
 
 - `peak_cpu_cores` is the maximum change in cgroup `cpu.stat` usage in seconds
   divided by elapsed seconds between samples. `cpu_seconds` measures CPU time
@@ -153,7 +161,7 @@ null. Empty trials and infrastructure failures supply no allocation inputs.
 For each resource, take the maximum across both readings and all uncapped
 solution attempts, including failed exploration. Round CPU demand up to
 whole cores and add 30% headroom to RAM and disk. Respect declared floors.
-The pipeline does not replay the finished solution to measure resources.
+Replay checks the resulting allocation without changing these measurements.
 
 ## Final instruction overlap check
 
@@ -192,10 +200,13 @@ relative to that config file and use `--config` or the launcher's
 
 | File under the output directory | Contents |
 | --- | --- |
-| `data/tasks.parquet` | Three empty rewards, audit, recorded actions, package digests, per-attempt measurements and resource allocations |
+| `data/tasks.parquet` | Empty rewards, audit, recorded actions, `replay_rewards`, `replay_sandbox_retries`, package digests, measurements and allocations |
 | `data/tasks.tar` | Matching original files under `tasks/<id>/` |
-| `snapshot.json` | Paired file hashes, input and code provenance, model name and counts |
+| `snapshot.json` | Paired file hashes, input and code provenance, model name, `empty_trials` and `replay_trials` |
 | `work/<key>/` | Per-task decisions and report for the current inputs and model settings |
+
+Rebuild older local snapshots with `python -m preparation`. Local rows
+must contain `replay_rewards = [1, 1, 1]` before preprocessing.
 
 [Preprocessing](../evolve/PREPROCESSING.md) creates `mix.jsonl` plus
 the source tree used by evolution. It writes the recorded actions into the
@@ -215,6 +226,7 @@ TEST_CALIBFORGE_DOCKER=1 python -m pytest -q evolve/tests/test_calibforge.py
 
 The Docker test creates a temporary file during a failed first attempt and
 deletes it before grading. The second attempt succeeds without that file.
-The test checks that the first attempt's disk peak survives in the output.
+The test checks all three replays and verifies that the first attempt's
+disk peak survives.
 It needs image and package downloads during the build and makes no external
 model requests.

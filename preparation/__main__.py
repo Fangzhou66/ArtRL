@@ -21,6 +21,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from evolve import pack_to_dataset
+from evolve.recorded_solution import REPLAY_TRIALS
 
 from .model import Model, prompt_identity
 from .rollout import EMPTY_TRIALS, evaluate_task
@@ -142,6 +143,7 @@ def build(args):
         model=model.name,
         prompts=prompt_identity(),
         empty_trials=EMPTY_TRIALS,
+        replay_trials=REPLAY_TRIALS,
         attempts=args.attempts,
         turns=args.turns,
         retries=args.retries,

@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Check untouched workspaces, audit tasks and measure live reference attempts."""
+"""Check untouched workspaces, audit tasks, profile solutions and verify replays."""
 
 import json
 import math
@@ -12,9 +12,9 @@ import os
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from evolve.recorded_solution import parse_actions
+from evolve.recorded_solution import parse_actions, REPLAY_TRIALS
 from tmax.resource_sizing import HEADROOM
 
 from .model import audit_task, SOLVE
@@ -100,6 +100,24 @@ def record(model, instruction, turns, box, deadline):
     return None
 
 
+def replay(actions, box, deadline):
+    """Play the saved actions on the same terminal interface, without a model."""
+    started = time.monotonic()
+    for action in actions:
+        now = time.monotonic()
+        # Offsets include the durations already spent in box.send().
+        wait = max(0, started + action["offset_sec"] - now)
+        if now + wait + action["duration"] >= deadline:
+            return None
+        if wait:
+            time.sleep(wait)
+            if time.monotonic() >= deadline:
+                return None
+        if action["kind"] == "terminal_action":
+            box.send(action["keystrokes"], action["duration"])
+    return actions if time.monotonic() < deadline else None
+
+
 def allocation(peaks, floor):
     return (
         max(floor[0], min(TOP[0], math.ceil(peaks["peak_cpu_cores"]))),
@@ -131,7 +149,7 @@ class SandboxRuns:
     retry_limit: int
     retries: int = 0
 
-    def run(self, act=None):
+    def run(self, act=None, *, replay=False):
         while True:
             try:
                 return episode(
@@ -142,9 +160,10 @@ class SandboxRuns:
                     self.budget,
                     self.timeout,
                     act,
+                    collect=act is not None and not replay,
                 )
             except CeilingError:
-                if self.size == TOP:
+                if replay or self.size == TOP:
                     raise
                 self.size = TOP
             except (subprocess.TimeoutExpired, RuntimeError):
@@ -200,17 +219,47 @@ def evaluate_task(model, metadata, audit, args) -> tuple[dict | None, str]:
         if solution is None:
             return None, "validation_failed"
 
-    attempts = solution["rollout_measurements"]
-    peaks = {
-        field: max(max(p[field], p.get(field + "_full", p[field])) for p in attempts)
-        for field in ("peak_cpu_cores", "cpu_seconds", "peak_ram_mb", "peak_disk_mb")
-    }
-    # A capped run gives only a lower bound. A cheaper retry cannot establish
-    # that the original sandbox was large enough for exploration.
-    expanded = live.size != initial
-    cpus, memory, disk = allocation(peaks, live.size if expanded else floor)
-    if memory > TOP[1] or disk > TOP[2]:
-        return None, "resource_limit"
+        attempts = solution["rollout_measurements"]
+        peaks = {
+            field: max(
+                max(p[field], p.get(field + "_full", p[field])) for p in attempts
+            )
+            for field in (
+                "peak_cpu_cores",
+                "cpu_seconds",
+                "peak_ram_mb",
+                "peak_disk_mb",
+            )
+        }
+        # A capped run gives only a lower bound. A cheaper retry cannot establish
+        # that the original sandbox was large enough for exploration.
+        expanded = live.size != initial
+        cpus, memory, disk = allocation(peaks, live.size if expanded else floor)
+        if memory > TOP[1] or disk > TOP[2]:
+            return None, "resource_limit"
+
+        # Use the exported allocation for every fresh container. A larger sandbox
+        # could hide a solution that will fail during training.
+        checks = replace(live, size=(cpus, memory, disk), retries=0)
+        actions = parse_actions(solution["solution"])
+        replay_rewards = []
+        while len(replay_rewards) < REPLAY_TRIALS:
+            before = checks.retries
+            try:
+                played, reward, _ = checks.run(
+                    lambda box, deadline: replay(actions, box, deadline), replay=True
+                )
+            except CeilingError:
+                return None, "replay_resource_limit"
+            if played is None:
+                return None, "replay_timeout"
+            if reward != 1:
+                return None, "replay_failed"
+            if checks.retries != before:
+                # An interrupted replay breaks the consecutive pass streak.
+                replay_rewards.clear()
+            replay_rewards.append(reward)
+
     return (
         dict(
             audit_verdict=judgment["verdict"],
@@ -219,6 +268,8 @@ def evaluate_task(model, metadata, audit, args) -> tuple[dict | None, str]:
             empty_rewards=empty_rewards,
             empty_reward=max(empty_rewards),
             empty_sandbox_retries=controls.retries,
+            replay_rewards=replay_rewards,
+            replay_sandbox_retries=checks.retries,
             attempts=len(attempts),
             sandbox_retries=live.retries,
             expanded=expanded,

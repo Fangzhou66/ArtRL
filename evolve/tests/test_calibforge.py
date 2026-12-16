@@ -180,6 +180,7 @@ def test_docker(tmp_path):
     assert row["attempts"] == fake.calls == 2
     assert row["empty_rewards"] == [0, 0, 0]
     assert row["rollout_reward"] == 1
+    assert row["replay_rewards"] == [1, 1, 1]
     first, second = row["rollout_measurements"]
     assert first["reward"] == 0 and second["reward"] == 1
     assert first["peak_disk_mb"] - first["disk_env_mb"] >= 10
@@ -233,14 +234,22 @@ def test_source_checks(tmp_path):
         source.index(args.raw, None)
 
 
-def test_local_pair_and_resume(tmp_path, monkeypatch):
+@pytest.fixture
+def fast_clock(monkeypatch):
+    # The fake terminals return immediately instead of waiting for each action.
+    monkeypatch.setattr(
+        rollout, "time", SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None)
+    )
+
+
+def test_local_pair_and_resume(tmp_path, monkeypatch, fast_clock):
     args = inputs(tmp_path)
     fake = Fake()
     monkeypatch.setattr(rollout, "image", lambda *_: nullcontext("tag"))
     sizes = []
     events = []
 
-    def run(tag, md, size, network, budget, timeout, act):
+    def run(tag, md, size, network, budget, timeout, act, *, collect):
         sizes.append(size)
         if act is None:
             events.append("empty")
@@ -248,8 +257,13 @@ def test_local_pair_and_resume(tmp_path, monkeypatch):
             return [], 0, {"peak_ram_mb": 9999, "peak_disk_mb": 9999}
         if len(sizes) == 4:
             raise RuntimeError("transient sandbox failure")
-        box = SimpleNamespace(send=lambda *_: None, screen=lambda: "")
+        sent = []
+        box = SimpleNamespace(send=lambda k, d: sent.append((k, d)), screen=lambda: "")
         actions = act(box, float("inf"))
+        if not collect:
+            assert sent == [("echo done > /app/result\n", 0.3)]
+            events.append("replay")
+            return actions, 1, None
         success = "echo done" in str(actions)
         events.append("correct" if success else "wrong")
         return (
@@ -281,8 +295,9 @@ def test_local_pair_and_resume(tmp_path, monkeypatch):
         == model.prompt_identity()
     )
     assert fake.calls == 2
-    assert events == ["empty", "empty", "empty", "audit", "wrong", "correct"]
-    assert sizes == [(1, 1, 1)] * 6
+    assert events == ["empty"] * 3 + ["audit", "wrong", "correct"] + ["replay"] * 3
+    assert sizes == [(1, 1, 1)] * 6 + [(2, 3, 4)] * 3
+    assert json.loads((args.out / "snapshot.json").read_text())["replay_trials"] == 3
     cfg = json.loads((ROOT / "evolve/seeds.json").read_text())
     cfg["sources"][0]["local_dir"] = "snapshot"
     monkeypatch.setattr(
@@ -309,10 +324,24 @@ def test_local_pair_and_resume(tmp_path, monkeypatch):
     assert rollout.parse_actions(actions)[0]["keystrokes"].startswith("echo done")
     table = pq.read_table(args.out / "data/tasks.parquet").to_pylist()
     assert set(json.loads(table[0]["audit_json"])) == {"audit"}
+    assert table[0]["replay_rewards"] == [1, 1, 1]
+    assert table[0]["sandbox_retries"] == 1
+    assert table[0]["replay_sandbox_retries"] == 0
+    assert len(table[0]["rollout_measurements"]) == 2
     table[0]["task_content_sha256"] = "0" * 64
     tar = args.out / "data/tasks.tar"
     with pytest.raises(RefuseError, match="task_content_sha256"):
         verify_and_extract(tar, table, tmp_path / "bad")
+    # An old snapshot can have valid file hashes but no proof of fresh replays.
+    parquet = args.out / "data/tasks.parquet"
+    old = pq.read_table(parquet).drop(["replay_rewards"])
+    pq.write_table(old, parquet)
+    manifest = json.loads((args.out / "snapshot.json").read_text())
+    manifest["files"]["data/tasks.parquet"] = pipeline.digest(parquet)
+    pipeline.save(args.out / "snapshot.json", manifest)
+    with pytest.raises(ValueError, match="three passing replays"):
+        preprocessing.build(cfg, tmp_path / "prepared", config_dir=tmp_path)
+
     tar.write_bytes(b"changed")
     with pytest.raises(ValueError, match="digest mismatch"):
         preprocessing.build(cfg, tmp_path / "prepared", config_dir=tmp_path)
@@ -320,14 +349,14 @@ def test_local_pair_and_resume(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("hit_on_control", [True, False])
 def test_expansion_is_a_floor_only_for_live_attempts(
-    tmp_path, monkeypatch, hit_on_control
+    tmp_path, monkeypatch, hit_on_control, fast_clock
 ):
     args = inputs(tmp_path)
     _, files = source.inspect_task(args.raw / "multi_solver/example")
     monkeypatch.setattr(rollout, "image", lambda *_: nullcontext("tag"))
     sizes = []
 
-    def run(tag, md, size, network, budget, timeout, act):
+    def run(tag, md, size, network, budget, timeout, act, *, collect):
         sizes.append(size)
         if (act is None) == hit_on_control and size != rollout.TOP:
             raise rollout.CeilingError()
@@ -357,11 +386,110 @@ def test_expansion_is_a_floor_only_for_live_attempts(
     assert result["peak_ram_mb"] == 100
     assert result["peak_disk_mb"] == 30
     if hit_on_control:
-        assert sizes[-1] == (1, 1, 1)
+        assert sizes[-4] == (1, 1, 1)
+        assert sizes[-3:] == [(1, 2, 2)] * 3
         assert result["req_memory_mb"] == result["est_disk_mb"] == 2048
     else:
-        assert sizes[-1] == rollout.TOP
+        assert sizes[-3:] == [rollout.TOP] * 3
         assert result["req_memory_mb"] == 8192 and result["est_disk_mb"] == 10240
+
+
+@pytest.mark.parametrize(
+    "verdicts, expected",
+    [
+        ([0], "replay_failed"),
+        ([1, 0], "replay_failed"),
+        ([1, 1, 0], "replay_failed"),
+        ([rollout.CeilingError()], "replay_resource_limit"),
+        ([None], "replay_timeout"),
+        ([1, RuntimeError(), 1, 1, 1], "accepted"),
+        ([RuntimeError()] * 3, "infrastructure_error"),
+    ],
+)
+def test_reference_replays(tmp_path, monkeypatch, fast_clock, verdicts, expected):
+    args = inputs(tmp_path)
+    _, files = source.inspect_task(args.raw / "multi_solver/example")
+    monkeypatch.setattr(rollout, "image", lambda *_: nullcontext("tag"))
+    states = iter(verdicts)
+    calls = []
+    fake = Fake()
+
+    def run(tag, md, size, network, budget, timeout, act, *, collect):
+        if act is None:
+            return [], 0, None
+        if collect:
+            actions = act(
+                SimpleNamespace(send=lambda *_: None, screen=lambda: ""), float("inf")
+            )
+            return (
+                actions,
+                int(fake.calls == 2),
+                dict(
+                    peak_cpu_cores=0.5,
+                    cpu_seconds=1,
+                    peak_ram_mb=100,
+                    peak_disk_mb=200,
+                    memory_counter="memory.peak",
+                ),
+            )
+        assert (size, budget, timeout) == ((1, 2, 2), 900, 60)
+        verdict = next(states)
+        calls.append(verdict)
+        if isinstance(verdict, Exception):
+            raise verdict
+        return (
+            act(
+                SimpleNamespace(send=lambda *_: None),
+                0 if verdict is None else float("inf"),
+            ),
+            verdict,
+            None,
+        )
+
+    monkeypatch.setattr(rollout, "episode", run)
+    if expected == "infrastructure_error":
+        with pytest.raises(RuntimeError):
+            rollout.evaluate_task(fake, {"instance_id": "example"}, files, args)
+    else:
+        result, status = rollout.evaluate_task(
+            fake, {"instance_id": "example"}, files, args
+        )
+        assert status == expected
+        if expected == "accepted":
+            assert result["replay_rewards"] == [1, 1, 1]
+            assert result["replay_sandbox_retries"] == 1
+        else:
+            assert result is None
+    assert fake.calls == 2
+    assert calls == verdicts
+
+
+def test_replay_respects_time_and_markers(monkeypatch):
+    now = [100.0]
+    sent = []
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    def send(keys, duration):
+        sent.append((now[0], keys, duration))
+        sleep(duration)
+
+    monkeypatch.setattr(
+        rollout, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
+    )
+    box = SimpleNamespace(send=send)
+    actions = [
+        dict(kind="terminal_action", offset_sec=0, keystrokes="pwd\n", duration=2),
+        dict(kind="terminal_action", offset_sec=3, keystrokes="C-c", duration=1),
+        dict(kind="completion_marker", offset_sec=4, keystrokes="", duration=0),
+    ]
+    actions.append(actions[-1])
+    assert rollout.replay(actions, box, 105) == actions
+    assert sent == [(100, "pwd\n", 2), (103, "C-c", 1)]
+    assert now[0] == 104
+    assert rollout.replay(actions, box, 105) is None
+    assert len(sent) == 2
 
 
 @pytest.fixture
@@ -370,7 +498,7 @@ def empty_probes(monkeypatch):
         events = []
         results = iter(outcomes)
 
-        def run(tag, md, size, network, budget, timeout, act):
+        def run(tag, md, size, network, budget, timeout, act, *, collect):
             assert act is None
             events.append("empty")
             result = next(results)

@@ -249,7 +249,9 @@ class Box:
         )[-6000:]
 
 
-def episode(tag, metadata, size, network, budget, verifier_timeout, act):
+def episode(
+    tag, metadata, size, network, budget, verifier_timeout, act, *, collect=True
+):
     cpu, memory, disk = size
     name = "cf-" + uuid.uuid4().hex
     box = Box(name)
@@ -286,13 +288,24 @@ def episode(tag, metadata, size, network, budget, verifier_timeout, act):
         if metadata.get("entrypoint"):
             docker("exec", "-d", name, "bash", "-c", metadata["entrypoint"])
         return asyncio.run(
-            grade_episode(box, tmax, workdir, budget, verifier_timeout, act, meter)
+            grade_episode(
+                box,
+                tmax,
+                workdir,
+                budget,
+                verifier_timeout,
+                act,
+                meter,
+                collect=collect,
+            )
         )
     finally:
         docker("rm", "-fv", name, check=False)
 
 
-async def grade_episode(box, tmax, workdir, budget, verifier_timeout, act, meter):
+async def grade_episode(
+    box, tmax, workdir, budget, verifier_timeout, act, meter, *, collect=True
+):
     await seed_workspace(box, tmax, dest=workdir)
     meter.start()
     baseline = await capture_baseline(box, tmax, workdir=workdir, timeout=60)
@@ -303,7 +316,7 @@ async def grade_episode(box, tmax, workdir, budget, verifier_timeout, act, meter
             box, tmax, workdir, budget, verifier_timeout, act, meter, baseline
         )
     finally:
-        peaks = meter.finish(collect=act is not None)
+        peaks = meter.finish(collect=collect and act is not None)
     return actions, reward, peaks
 
 
